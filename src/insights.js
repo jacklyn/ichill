@@ -94,7 +94,7 @@ export function insights(s) {
   });
   const hd = hallD(s), sch = t => 2.6 + 0.5 * Math.min(1, Math.max(0, (t + 240) / 240));
   L.push({
-    id: 'halld', cat: 'Cooling demand change', sev: 'med', done: s.now > 420, eq: ['CDU-D1', 'CDU-D2', 'CDU-D3', 'CDU-D4'], systems: ['Hall D'], conf: 'High',
+    id: 'halld', cat: 'Cooling demand change', sev: 'med', done: s.now > 420 || hd < 3.14, eq: ['CDU-D1', 'CDU-D2', 'CDU-D3', 'CDU-D4'], systems: ['Hall D'], conf: 'High',
     title: s.now > 420 ? 'Hall D load has come back down' : 'Hall D load is running above the customer schedule', when: 'Since 13:05', slot: [1, 3],
     sum: `Hall D is rejecting ${hd.toFixed(1)} MW. The customer schedule shows 3.1 MW for this hour.`, why: 'Hall D drives the site’s demand peak today. Its CDUs have room, but the central plant has little.',
     next: 'Contact the customer about the remaining batch schedule',
@@ -118,8 +118,24 @@ export function insights(s) {
     evidence: [{ l: 'Hours since service', v: '1,890 h of 2,000 h', src: 'CMMS', k: M }, { l: 'Fan speed', v: V(s, 'CT-02', 'spd'), src: 'BMS, normal', k: M }], factors: [['Normal wear interval', 'Based on run hours, not a fault.', C]], verify: ['Check gearbox oil level and color'], veq: 'CT-02', unc: ['Run hours could rise if towers are staged for longer.'],
     opts: [{ id: 'oil', name: 'Change gearbox oil overnight', eff: 'Resets the 2,000-hour interval', lead: '2 h', risk: 'Three cells carry overnight load', via: 'svc', eq: 'CT-02' }], sim: null,
   });
+  const c3v = point('CH-03', 'eff', s)?.v, hdOver = Math.max(0, hd - 3.1), B = {
+    capacity: { t: st.over ? 'Cooling redundancy below N+1' : capOpen ? 'Cooling redundancy at risk' : 'Cooling redundancy holding', w: st.over ? 'Now' : o.early != null ? span(o, 'min') : null, imp: st.over ? `Demand is ${(st.dem - st.cap).toFixed(2)} MW over resilient capacity.` : o.mid != null ? `Forecast demand exceeds resilient capacity by ${(-o.minGap).toFixed(1)} MW.` : o.early != null ? 'The top of the forecast range reaches the N+1 limit.' : 'Forecast demand stays within resilient capacity.' },
+    ch03: { t: c3 ? 'CH-03 performance restored' : 'CH-03 performance degradation', w: c3 ? null : '6–11 days to alarm', imp: c3 ? 'Back in line with comparable chillers.' : 'About 50% more power per ton than comparable chillers.', f: '−0.6 MW of capacity' },
+    halld: { t: hdOver > 0.04 ? 'Hall D load above schedule' : 'Hall D load back on schedule', w: 'Since 13:05', imp: hdOver > 0.04 ? `${hdOver.toFixed(1)} MW over the customer schedule.` : 'Back within the customer schedule.', f: hdOver > 0.04 ? `+${hdOver.toFixed(1)} MW over schedule` : 'Back on schedule' },
+    ch05: { t: ch5 ? 'CH-05 back in service' : 'CH-05 maintenance overrun', w: ch5 ? null : 'Until about 17:00', imp: ch5 ? '1.6 MW of backup is available again.' : '1.6 MW of backup cooling is unavailable.', f: '1.6 MW unavailable' },
+    pue: { t: 'PUE above expected', w: 'Since Aug 6', imp: `${pue.toFixed(2)} against 1.40, about ${Math.round((pue - 1.4) * 400) * 10} kW extra.` },
+    pump: { t: pmp ? 'CHWP-02 vibration back to normal' : 'CHWP-02 vibration rising', w: pmp ? null : '8–16 days to limit', imp: pmp ? 'Repaired.' : 'No BMS alarm. A standby pump is available.' },
+    ct02: { t: 'CT-02 gearbox oil due', w: 'About 9 days', imp: '1,890 of 2,000 run hours used.' },
+  };
   const ord = { crit: 0, high: 1, med: 2, low: 3, ok: 5 };
-  L.forEach(i => { i.rec = i.id === 'capacity' ? null : s.recs.find(r => r.ins === i.id && r.stage < 7) || s.recs.find(r => r.ins === i.id) || (i.eq.length === 1 ? openRec(s, i.eq[0]) : null); });
+  L.forEach(i => { i.b = B[i.id]; i.rec = i.id === 'capacity' ? null : s.recs.find(r => r.ins === i.id && r.stage < 7) || s.recs.find(r => r.ins === i.id) || (i.eq.length === 1 ? openRec(s, i.eq[0]) : null); });
   return L.sort((a, b) => (a.done - b.done) || ord[a.sev] - ord[b.sev]);
+}
+export const span = (o, u = 'minutes') => o.early != null && o.late != null && o.late <= 240 ? `${o.early}–${o.late} ${u}` : `about ${o.mid ?? o.early} ${u}`;
+/* While the capacity risk is open, the conditions that cause it sit under it */
+export const DRIVERS = ['ch03', 'halld', 'ch05'];
+export function grouped(L) {
+  const A = L.filter(i => !i.done), cap = A.find(i => i.id === 'capacity'), kids = cap ? A.filter(i => DRIVERS.includes(i.id)) : [];
+  return A.filter(i => !kids.includes(i)).map(i => ({ i, kids: i === cap ? kids : [] }));
 }
 export { rng, rec };

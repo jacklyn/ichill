@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { Ctx, seed, advance, addTask, addObs, newRec, log, bell, rec, status, can, impactOf, telemetryDiag, openRec as findOpen, fieldsFor } from './store.js';
 import { USERS, EQUIP, EQ, TYPES, PROVIDERS, clock, stamp, day, uname, demandAt } from './model.js';
 import { Icon, Btn, Sheet, Fld, Seg, Tag } from './ui.jsx';
-import { Overview, Insights, Thermal, Energy } from './pages1.jsx';
+import { Overview } from './overview.jsx';
+import { Insights, Thermal, Energy } from './pages1.jsx';
 import { Equipment, EquipDetail, Rounds, Service, RecDetail, Reports, OBS, Photos } from './pages2.jsx';
 import { Willis } from './willis.jsx';
 

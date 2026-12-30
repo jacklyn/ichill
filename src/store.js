@@ -62,8 +62,8 @@ export const seed = () => ({
 /* ---------- Draft helpers (mutate a cloned state) ---------- */
 export const rec = (d, id) => d.recs.find(r => r.id === id);
 export const openRec = (d, eq) => d.recs.find(r => r.stage < 7 && r.eq.includes(eq));
-export function log(d, text, { eq = [], id = null, k = 'human', who = d.user } = {}) {
-  d.feed.push({ t: d.now, who, text, eq, rec: id, k });
+export function log(d, text, { eq = [], id = null, k = 'human', who = d.user, b } = {}) {
+  d.feed.push({ t: d.now, who, text, eq, rec: id, k, b });
   if (id) rec(d, id).log.push({ t: d.now, who, text, k });
 }
 export const bell = (d, text, to, sev = 'med') => d.bells.push({ n: ++d.seq, t: d.now, text, to, sev });
@@ -82,7 +82,7 @@ export function advance(d, to) {
 export function newRec(d, { title, eq, pr = 'Medium', impact = '', diag = [], cause = 'Not yet known', ins = null, owner = null, stage = 0 }) {
   const id = 'INV-' + (1043 + d.recs.filter(r => +r.id.slice(4) > 1042).length);
   d.recs.unshift({ id, title, eq, stage, owner, pr, impact, diag, cause, ins, log: [] });
-  log(d, 'Investigation opened: ' + title, { eq, id });
+  log(d, 'Investigation opened: ' + title, { eq, id, b: `${id} opened on ${eq[0]}` });
   bell(d, id + ' opened: ' + title, 'service-' + id.toLowerCase());
   return id;
 }
@@ -103,8 +103,8 @@ export function finishTask(d, id, { ok, r, note, photo }) {
   if (t.rec) {
     const c = rec(d, t.rec); if (c.stage === 2 && !d.tasks.some(x => x.rec === c.id && !x.done)) c.stage = 1;
     c.diag.push(`Field check by ${uname(d.user)}, ${stamp(d.now, d.now)}: ${ok ? 'normal' : 'abnormal'}${txt ? ', ' + txt : ''}`);
-    log(d, line, { eq: [t.eq], id: c.id }); bell(d, `${c.id}: verification complete on ${t.eq}`, 'service-' + c.id.toLowerCase());
-  } else log(d, line, { eq: [t.eq], id: o && !ok ? o : null });
+    log(d, line, { eq: [t.eq], id: c.id, b: `${t.eq} check: ${ok ? 'normal' : 'abnormal'}` }); bell(d, `${c.id}: verification complete on ${t.eq}`, 'service-' + c.id.toLowerCase());
+  } else log(d, line, { eq: [t.eq], id: o && !ok ? o : null, b: `${t.eq} check: ${ok ? 'normal' : 'abnormal'}` });
 }
 export function addObs(d, { eq, type, sev, note, photo, r = {} }, escalate) {
   const id = 'OBS-' + (89 + d.obs.length - 1), o = { id, eq, type, sev, note, photo, by: d.user, t: d.now, r };
@@ -116,7 +116,7 @@ export function addObs(d, { eq, type, sev, note, photo, r = {} }, escalate) {
     c = rec(d, cid);
   } else if (c) c.diag.push('Technician observation: ' + (note || type));
   o.rec = c?.id || null;
-  log(d, line, { eq: [eq], id: c?.id }); if (escalate) bell(d, `${uname(d.user)} escalated ${eq}: ${type.toLowerCase()}`, 'service-' + c.id.toLowerCase(), sev === 'Severe' ? 'high' : 'med');
+  log(d, line, { eq: [eq], id: c?.id, b: `${type} reported on ${eq}` }); if (escalate) bell(d, `${uname(d.user)} escalated ${eq}: ${type.toLowerCase()}`, 'service-' + c.id.toLowerCase(), sev === 'Severe' ? 'high' : 'med');
   return c?.id;
 }
 export const telemetryDiag = (s, eq) => points(eq, s).filter(p => p.v != null && (p.warn && p.v >= p.warn || p.hi != null && p.v > p.hi || p.lo != null && p.v < p.lo)).map(p => `${p.name} ${fmt(p)} ${p.unit} (${p.src})`);
@@ -135,7 +135,7 @@ export function finishWork(d, id, findings, cause) {
   if (r.eq.includes('CH-03')) d.ev.ch3fix = d.now;
   if (r.eq.includes('CH-05')) d.ev.ch5 = d.now;
   if (r.eq.includes('UPS-B1')) d.ev.eco = d.now;
-  log(d, 'Work complete. Findings: ' + findings, { eq: r.eq, id }); bell(d, `${r.id} is ready for performance verification`, 'service-' + r.id.toLowerCase());
+  log(d, 'Work complete. Findings: ' + findings, { eq: r.eq, id, b: `${r.eq[0]} work complete` }); bell(d, `${r.id} is ready for performance verification`, 'service-' + r.id.toLowerCase());
 }
 export function verify(d, id, note) { const r = rec(d, id); r.stage = 7; r.verified = note; d.obs.forEach(o => { if (o.rec === id) o.closed = true; }); log(d, 'Resolution verified. ' + note, { eq: r.eq, id }); }
 

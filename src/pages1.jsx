@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useApp, status, can, log, bell, advance, rec } from './store.js';
-import { EQUIP, EQ, HALLS, TYPES, clock, stamp, uname, eqView, demandAt, capAt, pueNow, pueItems, pueDay, pueExpDay, point, points, fmt, trend, path, units, totalCap, hallD, outlook, noise, healed, day } from './model.js';
-import { insights, capSeries, evFor, rng } from './insights.js';
-import { Icon, Sev, Health, Kind, Stage, Tag, Btn, Card, EqL, RecL, Tabs, Seg, Head, Stat, Line, HBar, Empty, Fld } from './ui.jsx';
+import { EQUIP, EQ, HALLS, TYPES, clock, stamp, uname, eqView, demandAt, capAt, pueNow, pueItems, pueDay, pueExpDay, point, points, fmt, STAGES, trend, path, units, totalCap, hallD, outlook, noise, healed, day } from './model.js';
+import { insights, grouped, DRIVERS, capSeries, evFor, rng } from './insights.js';
+import { Icon, Sev, Prio, Health, Kind, Stage, Tag, Btn, Card, EqL, RecL, Tabs, Seg, Head, Stat, Line, HBar, Empty, Fld } from './ui.jsx';
 
 const S1 = 'var(--s1)', S2 = 'var(--s2)', S3 = 'var(--s3)', GR = 'var(--mut)';
 const mw = v => v.toFixed(1), f1 = v => v.toFixed(1), f2 = v => v.toFixed(2);
@@ -13,81 +13,32 @@ export function CapChart({ sel = [], h = 260, hours = 4 }) {
   return <Line h={h} now={s.now} xf={clock} yf={mw} unit="MW" label="Cooling demand against capacity, history and forecast"
     zone={!alt && o.early != null && o.early > 0 ? [s.now + o.early, s.now + (o.late ?? o.early + 20)] : null}
     band={{ name: 'Forecast range', pts: c.band }}
-    series={[{ name: 'Measured demand', color: S1, pts: c.hist }, { name: alt ? 'Forecast, no action' : 'Forecast demand', color: alt ? GR : S1, dash: '6 4', pts: c.base }, alt && { name: 'Forecast with plan', color: S1, dash: '6 4', pts: c.alt }, { name: 'Capacity with N+1 held', color: S2, pts: c.capBase, step: 1 }, alt && { name: 'Capacity with plan', color: S3, pts: c.capAlt, step: 1 }].filter(Boolean)} />;
-}
-
-/* ---------------- Overview ---------------- */
-export function Overview() {
-  const { s, go } = useApp(), st = status(s), L = insights(s), act = L.filter(i => !i.done), pue = pueNow(s);
-  const inv = s.recs.filter(r => r.stage < 7), svc = inv.filter(r => r.stage >= 3), hv = EQUIP.map(e => eqView(e.id, s).health), cnt = k => hv.filter(x => x === k).length;
-  const o = st.o, win = o.early != null && o.late != null ? `${clock(s.now + o.early)} and ${clock(s.now + o.late)}` : null;
-  const chg = [
-    { t: -400, x: 'CH-05 taken offline for annual maintenance. Finish moved from 12:00 to 17:00.', to: 'service-inv-1040', k: 'Confirmed' },
-    { t: -75, x: 'Hall D load rose 0.6 MW and passed the customer schedule at 13:05.', to: 'insights-halld', k: 'Measured' },
-    { t: -300, x: 'CH-03 condenser approach up another 0.8 °F to 9.2 °F.', to: 'insights-ch03', k: 'Measured' },
-    { t: -470, x: 'Night shift noted a rougher sound at CHWP-02. No BMS alarm.', to: 'insights-pump', k: 'Reported' },
-    ...s.feed.filter(f => f.t > 0 || f.t === 0 && f.k === 'human').slice(-5).reverse().map(f => ({ t: f.t, x: f.text + (f.eq.length ? ' (' + f.eq.join(', ') + ')' : ''), to: f.rec ? 'service-' + f.rec.toLowerCase() : f.eq[0] ? 'equipment-' + f.eq[0].toLowerCase() : 'overview', k: f.k === 'measured' ? 'Measured' : 'Recorded' })),
-  ].sort((a, b) => b.t - a.t).slice(0, 7);
-  return <>
-    <section className={'brief ' + st.level}>
-      <Icon n={{ crit: 'crit', high: 'warn', ok: 'ok' }[st.level]} s={28} />
-      <div><h1>{st.level === 'crit' ? 'Cooling every hall, but below required N+1 reserve' : st.level === 'high' ? 'Operating normally, with cooling reserve at risk this afternoon' : 'Operating normally, with cooling reserve holding'}</h1>
-        <p>{st.level === 'crit' ? `Demand is ${f2(st.dem)} MW and the N+1 limit is ${f2(st.cap)} MW. No hall is out of its temperature range.` : st.level === 'high' ? `No critical events. Demand is forecast to pass the N+1 limit${win ? ' between ' + win : ' soon'} unless something changes.` : `No critical events. Demand should peak at ${mw(o.peak)} MW, inside the N+1 limit.`}</p></div>
-      {st.level !== 'ok' && <Btn p onClick={() => go('insights-capacity')}>Review response options</Btn>}
-    </section>
-    <div className="stats">
-      <button type="button" onClick={() => go('thermal')}><Stat l="Cooling demand" v={mw(st.dem)} u=" MW" n={`${mw(st.cap)} MW available with N+1`} /></button>
-      <button type="button" onClick={() => go('insights-capacity')}><Stat l="Headroom above N+1" v={mw(st.head)} u=" MW" n={o.minGap < 0 ? `Forecast low: ${mw(o.minGap)} MW` : `Forecast low: +${mw(o.minGap)} MW`} tone={o.minGap < 0 ? 'high' : 'ok'} /></button>
-      <button type="button" onClick={() => go('energy')}><Stat l="PUE, Halls A to C" v={f2(pue)} n={`Expected 1.40, ${Math.round((pue - 1.4) * 4000)} kW over`} tone={pue > 1.5 ? 'high' : ''} /></button>
-      <button type="button" onClick={() => go('insights')}><Stat l="Active critical events" v={st.over ? 1 : 0} n={`${act.length} emerging risks`} /></button>
-      <button type="button" onClick={() => go('service')}><Stat l="Open investigations" v={inv.length} n={`${svc.length} in service, ${inv.filter(r => !r.owner).length} without an owner`} /></button>
-    </div>
-    <div className="cols">
-      <div className="col">
-        <Card t="Needs attention" sub="Ordered by effect on uptime, then by time to respond" a={<Btn sm onClick={() => go('insights')}>All insights</Btn>}>
-          <ul className="att">{act.slice(0, 5).map(i => <li key={i.id}>
-            <button type="button" className="main" onClick={() => go('insights-' + i.id)}><h3>{i.title}</h3></button>
-            <div className="meta"><Sev s={i.sev} /><span><Icon n="clock" s={14} />{i.when}</span><span>{i.eq.slice(0, 4).map(e => <EqL key={e} id={e} />)}</span></div>
-            <p>{i.sum}</p><p className="mut">{i.why}</p>
-            <div className="nx"><span><b>Next:</b> {i.next}</span><span className="own">{i.id === 'capacity' && s.plans.capacity ? <Tag t="med">Plan {({ submitted: 'awaiting approval', approved: 'approved', done: 'carried out', verified: 'verified', declined: 'declined' })[s.plans.capacity.stage]}</Tag> : i.rec ? <><RecL id={i.rec.id} /><Stage n={i.rec.stage} />{uname(i.rec.owner)}</> : 'No investigation yet'}</span></div>
-          </li>)}</ul>
-          {!act.length && <Empty>Nothing needs attention right now.</Empty>}
-        </Card>
-        <Card t="Cooling demand and N+1 limit" sub="Crossing the limit means losing reserve, not losing cooling" a={<Btn sm onClick={() => go('thermal-forecast')}>Capacity forecast</Btn>}><CapChart h={220} /></Card>
-      </div>
-      <div className="col side">
-        <Card t="Since the last shift" sub="Night shift ended 07:00"><ol className="tl">{chg.map((c, i) => <li key={i}><time>{stamp(c.t, s.now)}</time><button type="button" onClick={() => go(c.to)}>{c.x}</button> <Kind k={c.k} /></li>)}</ol></Card>
-        <Card t="Equipment health" sub={`${EQUIP.length} units, ${EQUIP.filter(e => e.conn !== 'Connected').length} not fully connected`} a={<Btn sm onClick={() => go('equipment')}>Inventory</Btn>}>
-          <div className="hstack" aria-hidden="true">{[['Healthy', 'ok'], ['Watch', 'med'], ['Degraded', 'high'], ['In maintenance', 'low']].map(([k, c]) => <i key={k} className={c} style={{ flex: cnt(k) }} />)}</div>
-          <div className="hk">{['Healthy', 'Watch', 'Degraded', 'In maintenance'].map(k => <span key={k}><strong>{cnt(k)}</strong><Health h={k} /></span>)}</div>
-        </Card>
-        <Card t="Service activity" a={<Btn sm onClick={() => go('service')}>Workspace</Btn>}><ul className="rows">{svc.map(r => <li key={r.id}><div><RecL id={r.id} /> {r.title}</div><div className="meta"><Stage n={r.stage} /><span>{r.provider?.replace(/ \(.*/, '')}</span>{r.stage === 4 && <span>{stamp(r.eta, s.now)}</span>}</div></li>)}</ul></Card>
-      </div>
-    </div></>;
+    series={[{ name: 'Measured demand', color: S1, pts: c.hist }, { name: alt ? 'Forecast, no action' : 'Forecast demand', color: alt ? GR : S1, dash: '6 4', pts: c.base }, alt && { name: 'Forecast with plan', color: S1, dash: '6 4', pts: c.alt }, { name: 'Capacity with N+1 held', color: 'var(--ink)', pts: c.capBase, step: 1 }, alt && { name: 'Capacity with plan', color: S3, pts: c.capAlt, step: 1 }].filter(Boolean)} />;
 }
 
 /* ---------------- Insights ---------------- */
 const SL = ['Past 14 days', 'Now', 'Next hour', 'Today', 'This week', 'Next 30 days'];
 export function Insights({ id }) {
   const { s, go } = useApp(), L = insights(s), [cat, setCat] = useState('all');
-  const one = id && L.find(i => i.id === id); if (one) return <Insight i={one} key={id} />;
-  const cats = [...new Set(L.map(i => i.cat))], V = L.filter(i => cat === 'all' || i.cat === cat);
-  return <><Head t="Predictive insights" sub="What is changing, when it could matter and what you can do about it" >
+  const one = id && L.find(i => i.id === id); if (one) return <Insight i={one} L={L} key={id} />;
+  const cats = [...new Set(L.map(i => i.cat))], G = cat === 'all' ? grouped(L).flatMap(g => [[g.i], ...g.kids.map(k => [k, 1])]) : L.filter(i => i.cat === cat && !i.done).map(i => [i]), done = L.filter(i => i.done && (cat === 'all' || i.cat === cat));
+  const bar = i => { const [a, b] = i.slot, sd = Math.min(b, 1), c = ['crit', 'high'].includes(i.sev) ? i.sev : 'med'; return <>{a <= 1 && <i className={'so ' + c} style={{ left: a / 6 * 100 + '%', width: (sd - a + 1) / 6 * 100 + '%' }} />}{b > 1 && <i className={'ha ' + c} style={{ left: Math.max(a, 2) / 6 * 100 + '%', width: (b - Math.max(a, 2) + 1) / 6 * 100 + '%' }} />}</>; };
+  return <><Head t="Predictive insights" sub="What is changing, and when it could matter">
     <select id="ins-cat" aria-label="Category" value={cat} onChange={e => setCat(e.target.value)}><option value="all">All categories</option>{cats.map(c => <option key={c}>{c}</option>)}</select></Head>
-    <Card t="When each risk matters" sub="Solid is observed. Hatched is the forecast window. Select a row to investigate.">
+    <Card a={null}><p className="mut gkey"><span><i className="sw so" />Observed</span><span><i className="sw ha" />Forecast window</span></p>
       <div className="gantt"><div className="gh"><span />{SL.map(x => <b key={x}>{x}</b>)}</div>
-        {V.map(i => <button type="button" className="gr" key={i.id} onClick={() => go('insights-' + i.id)}><span><strong>{i.title}</strong><em><Sev s={i.sev} />{i.when}</em></span>
-          <div className="gt">{SL.map((x, k) => <u key={x} className={k === 1 ? 'now' : ''} />)}{(() => { const [a, b] = i.slot, sd = Math.min(b, 1), hasS = a <= 1; return <>{hasS && <i className={'so ' + i.sev} style={{ left: a / 6 * 100 + '%', width: (sd - a + 1) / 6 * 100 + '%' }} />}{b > 1 && <i className={'ha ' + i.sev} style={{ left: Math.max(a, 2) / 6 * 100 + '%', width: (b - Math.max(a, 2) + 1) / 6 * 100 + '%' }} />}</>; })()}</div></button>)}</div>
-    </Card>
-    <div className="cards">{V.map(i => <article key={i.id} className="card ins"><div className="meta"><Sev s={i.sev} /><span>{i.cat}</span></div><button type="button" className="main" onClick={() => go('insights-' + i.id)}><h3>{i.title}</h3></button><p>{i.sum}</p><div className="meta"><span>Confidence: {i.conf}</span></div><div className="nx"><span>{i.eq.slice(0, 3).map(e => <EqL key={e} id={e} />)}</span>{i.rec ? <span className="own"><RecL id={i.rec.id} /><Stage n={i.rec.stage} /></span> : null}</div></article>)}</div></>;
+        {G.map(([i, sub]) => <button type="button" className={'gr' + (sub ? ' sub' : '')} key={i.id} onClick={() => go('insights-' + i.id)}><span><strong>{i.b.t}</strong><span className="gi">{sub ? i.b.f : i.b.imp}</span><em>{!sub && <Prio s={i.sev} />}{i.b.w && <span>{i.b.w}</span>}{i.rec && <span>{i.rec.id}, {STAGES[i.rec.stage].toLowerCase()}</span>}</em></span><div className="gt">{SL.map((x, k) => <u key={x} className={k === 1 ? 'now' : ''} />)}{bar(i)}</div></button>)}</div>
+      {!G.length && <Empty>No open insights in this category.</Empty>}</Card>
+    {done.length > 0 && <Card t="Settled" c="quiet"><ul className="feed svc">{done.map(i => <li key={i.id}><button type="button" className="lnk" onClick={() => go('insights-' + i.id)}>{i.b.t}</button><small>{i.b.imp}</small></li>)}</ul></Card>}</>;
 }
 
-function Insight({ i }) {
+function Insight({ i, L }) {
   const { s, go, modal, openRec } = useApp(), plan = s.plans[i.id], [sel, setSel] = useState(plan && ['submitted', 'approved'].includes(plan.stage) ? plan.sel : []), tg = k => setSel(sel.includes(k) ? sel.filter(x => x !== k) : [...sel, k]);
   const [doneV, setDone] = useState({}), opts = i.opts.filter(o => !o.off);
-  const X = i.sim === 'cap' ? null : i.sim;
+  const X = i.sim === 'cap' ? null : i.sim, up = DRIVERS.includes(i.id) && L.find(x => x.id === 'capacity' && !x.done), kids = i.id === 'capacity' ? L.filter(x => DRIVERS.includes(x.id) && !x.done) : [];
   return <>
-    <Head t={i.title} sub={<><Sev s={i.sev} /> {i.when} <span className="dot">Confidence: {i.conf}</span></>}>
+    {up && <button type="button" className="note uplink" onClick={() => go('insights-capacity')}><Icon n="flow" /><span>Contributes to <b>{up.b.t.toLowerCase()}</b></span></button>}
+    <Head t={i.b.t} sub={<span className="meta"><Prio s={i.sev} /><span>{i.when}</span><span>Confidence: {i.conf}</span></span>}>
       <Btn i="clip" disabled={!can(s, 'assign')} why={!can(s, 'assign') ? 'Engineers and managers assign checks' : ''} onClick={() => modal('assign', { eq: i.veq, title: i.verify[0], opts: i.verify, recId: i.rec?.stage < 6 ? i.rec.id : null, ins: i.id })}>Assign a check</Btn>
       {i.rec ? <Btn i="tool" onClick={() => openRec(i.rec.id)}>{i.rec.id}</Btn> : <Btn i="plus" onClick={() => modal('newrec', { title: i.title, eq: i.eq[0], impact: i.why, ins: i.id, diag: i.evidence.map(e => e.l + ': ' + e.v) })}>Open investigation</Btn>}
     </Head>
@@ -104,7 +55,8 @@ function Insight({ i }) {
       </Card>}
       <Card t="Supporting evidence"><div className="scroll"><table className="stack"><thead><tr><th>Signal</th><th>Value</th><th>Source</th><th>Type</th></tr></thead><tbody>{i.evidence.map(e => <tr key={e.l}><td>{e.l}</td><td><strong>{e.v}</strong></td><td>{e.src}</td><td><Kind k={e.k} /></td></tr>)}</tbody></table></div></Card>
     </div><div className="col side">
-      <Card t="Contributing factors"><ul className="rows">{i.factors.map(f => <li key={f[0]}><div><strong>{f[0]}</strong> <Kind k={f[2]} /></div><p>{f[1]}</p></li>)}</ul></Card>
+      {kids.length > 0 && <Card t="Related insights" sub="Each of these is driving this risk"><ul className="feed svc">{kids.map(k => <li key={k.id}><button type="button" className="lnk" onClick={() => go('insights-' + k.id)}>{k.b.t}</button><small>{k.b.f}{k.rec ? '. ' + k.rec.id + ', ' + STAGES[k.rec.stage].toLowerCase() : ''}</small></li>)}</ul></Card>}
+      {!kids.length && <Card t="Contributing factors"><ul className="rows">{i.factors.map(f => <li key={f[0]}><div><strong>{f[0]}</strong> <Kind k={f[2]} /></div><p>{f[1]}</p></li>)}</ul></Card>}
       <Card t="Verification steps"><ul className="rows">{i.verify.map(v => { const t = s.tasks.find(t => t.title === v && t.ins === i.id); return <li key={v} className="vs"><span>{v}</span>{t ? <Tag t={t.done ? 'ok' : 'med'}>{t.done ? 'Done, ' + (t.done.ok ? 'normal' : 'abnormal') : 'With ' + uname(t.who).split(' ')[0]}</Tag> : <Btn sm disabled={!can(s, 'assign')} onClick={() => modal('assign', { eq: i.veq, title: v, opts: i.verify, recId: i.rec?.stage < 6 ? i.rec.id : null, ins: i.id })}>Assign</Btn>}</li>; })}</ul></Card>
       <Card t="What we don’t know"><ul className="plain">{i.unc.map(u => <li key={u}>{u}</li>)}</ul></Card>
       <Card t="Affected equipment"><p className="mut">{i.systems.join(', ')}</p><ul className="rows">{i.eq.map(e => <li key={e} className="vs"><span><EqL id={e} /> {TYPES[EQ[e].type]}</span><Health h={eqView(e, s).health} /></li>)}</ul></Card>
@@ -195,7 +147,7 @@ export function Energy() {
     <div className="cols"><div className="col">
       <Card t="PUE against expected" sub="Expected is adjusted for load and weather" a={<Seg label="Range" v={r} on={setR} items={[[1, '24 h'], [14, '14 d'], [60, '60 d']]} />}><Line h={250} xf={r === 1 ? v => clock(s.now + v * 1440) : dx(s)} yf={f2} label="PUE actual and expected" y={[1.3, 1.7]} series={[{ name: 'Actual', color: S1, pts: H.map(x => [x, act(x)]) }, { name: 'Expected', color: S3, pts: H.map(x => [x, pueExpDay(x)]) }]} /></Card>
       <Card t={`Where the extra ${Math.round(over)} kW is going`} sub="Bar is current power. The marker is what the model expects."><div>{it.map(i => <HBar key={i.k} l={i.name} v={i.act} max={760} mark={i.exp} txt={`${i.act - i.exp > 0 ? '+' : ''}${i.act - i.exp} kW`} tone={i.act - i.exp >= 80 ? 'high' : ''} on={i.eq ? () => openEq(i.eq) : undefined} />)}</div>
-        <div className="scroll"><table className="stack"><thead><tr><th>Item</th><th>Now</th><th>Expected</th><th>What we see</th><th>Basis</th></tr></thead><tbody>{it.map(i => <tr key={i.k}><td>{i.name}</td><td>{i.act} kW</td><td>{i.exp} kW</td><td>{i.act === i.exp ? 'In line with expected' : i.note}</td><td><Kind k={i.kind.startsWith('Suspected') ? 'Suspected' : i.kind} /></td></tr>)}</tbody></table></div></Card>
+        <details><summary>What we see, and how sure we are</summary><div className="scroll"><table className="stack"><thead><tr><th>Item</th><th>Now</th><th>Expected</th><th>What we see</th><th>Basis</th></tr></thead><tbody>{it.map(i => <tr key={i.k}><td>{i.name}</td><td>{i.act} kW</td><td>{i.exp} kW</td><td>{i.act === i.exp ? 'In line with expected' : i.note}</td><td><Kind k={i.kind.startsWith('Suspected') ? 'Suspected' : i.kind} /></td></tr>)}</tbody></table></div></details></Card>
     </div><div className="col side">
       <Card t="Chillers at matching conditions" sub="kW per ton at 55 to 72% load, 79 to 82 °F condenser water. Lower is better.">{ch.map(([c, v]) => <HBar key={c} l={c} v={v ?? 0} max={1} mark={0.58} txt={v == null ? 'Offline' : v.toFixed(2)} tone={v > 0.7 ? 'high' : ''} on={() => openEq(c)} />)}<Btn sm onClick={() => go('equipment-compare-ch-03-ch-01')}>Compare CH-03 with CH-01</Btn></Card>
       <Card t="Same weather, different result" sub="Average PUE by outdoor wet bulb"><div className="scroll"><table><thead><tr><th>Wet bulb</th><th>Jul 1 to Aug 5</th><th>Last 6 days</th></tr></thead><tbody><tr><td>68 to 72 °F</td><td>1.39</td><td>1.53</td></tr><tr><td>72 to 75 °F</td><td>1.40</td><td>1.55</td></tr><tr><td>75 to 78 °F</td><td>1.42</td><td>1.57</td></tr></tbody></table></div><p className="mut">Weather explains about 0.03 of PUE at most.</p></Card>

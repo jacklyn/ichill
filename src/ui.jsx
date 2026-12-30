@@ -10,8 +10,9 @@ export const Tag = ({ t = 'mute', i, children }) => <span className={'tag ' + t}
 export const Sev = ({ s }) => <Tag t={s} i={SEV[s][1]}>{SEV[s][0]}</Tag>;
 const HT = { Healthy: 'ok', Watch: 'med', Degraded: 'high', 'In maintenance': 'low' };
 export const Health = ({ h }) => <Tag t={HT[h]} i={SEV[HT[h]][1]}>{h}</Tag>;
-export const Kind = ({ k }) => <span className={'kind k-' + ({ Measured: 'm', Confirmed: 'm', Forecast: 'f', Modeled: 'f' }[k] || 's')}>{k}</span>;
-export const Stage = ({ n }) => <Tag t={n >= 7 ? 'ok' : n >= 6 ? 'low' : n >= 3 ? 'med' : 'high'}>{STAGES[n]}</Tag>;
+export const Kind = ({ k }) => <span className={'kind' + (['Measured', 'Confirmed'].includes(k) ? ' sure' : '')}>{k}</span>;
+export const Prio = ({ s }) => <span className={'prio ' + s}>{['crit', 'high'].includes(s) && <Icon n={SEV[s][1]} s={15} />}{SEV[s][0]}{s === 'crit' || s === 'ok' ? '' : ' priority'}</span>;
+export const Stage = ({ n }) => <Tag t={n >= 7 ? 'ok' : n >= 3 && n < 6 ? 'med' : 'mute'}>{STAGES[n]}</Tag>;
 export const Btn = ({ p, sm, i, children, why, ...r }) => <button type="button" className={'btn' + (p ? ' p' : '') + (sm ? ' sm' : '')} title={why} {...r}>{i && <Icon n={i} s={16} />}{children}</button>;
 export const Card = ({ t, sub, a, children, c = '' }) => <section className={'card ' + c}>{t && <header><div><h2>{t}</h2>{sub && <p>{sub}</p>}</div>{a}</header>}{children}</section>;
 export const EqL = ({ id }) => { const { openEq } = useApp(); return EQ[id] ? <button type="button" className="lnk" onClick={e => { e.stopPropagation(); openEq(id); }}>{id}</button> : <span>{id}</span>; };
@@ -23,7 +24,7 @@ export const Head = ({ t, sub, children }) => <div className="head"><div><h1>{t}
 export const Stat = ({ l, v, u, n, tone }) => <div className="stat"><span>{l}</span><strong>{v}{u && <i>{u}</i>}</strong>{n && <small className={tone ? 'c-' + tone : ''}>{n}</small>}</div>;
 export const Empty = ({ children }) => <p className="empty">{children}</p>;
 
-function useW(ref) { const [w, set] = useState(640); useLayoutEffect(() => { const ro = new ResizeObserver(e => set(Math.max(240, e[0].contentRect.width))); ro.observe(ref.current); set(Math.max(240, ref.current.clientWidth)); return () => ro.disconnect(); }, []); return w; }
+export function useW(ref) { const [w, set] = useState(640); useLayoutEffect(() => { const ro = new ResizeObserver(e => set(Math.max(240, e[0].contentRect.width))); ro.observe(ref.current); set(Math.max(240, ref.current.clientWidth)); return () => ro.disconnect(); }, []); return w; }
 const nice = (a, b, n) => { const r = (b - a) / n, m = Math.pow(10, Math.floor(Math.log10(r))), q = r / m, st = (q < 1.5 ? 1 : q < 3 ? 2 : q < 7 ? 5 : 10) * m, o = []; for (let v = Math.ceil(a / st - 1e-9) * st; v <= b + 1e-9; v += st) o.push(+v.toFixed(6)); return o; };
 
 /* series: [{name,color,pts,dash,step}]; band: {name,pts:[[x,lo,hi]]}; thr: [{y,label}] */
