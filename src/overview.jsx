@@ -83,7 +83,7 @@ function Row({ i, sub }) {
     <span className="nt">{i.b.t}</span>{sub ? <span className="nd">{i.b.f}</span> : <><span className="nm"><Prio s={i.sev} />{i.b.w && <span>{i.b.w}</span>}<span>{own}</span></span><span className="ni">{i.b.imp}</span></>}{sub && <span className="nm">{own}</span>}<Icon n="next" s={16} /></a>;
 }
 function Attention({ L }) {
-  const { go } = useApp(), G = grouped(L), [open, setOpen] = useState(true), [all, setAll] = useState(false), urgent = G.filter(g => ['crit', 'high'].includes(g.i.sev)).length, cap = Math.max(3, urgent), V = all ? G : G.slice(0, cap);
+  const { go } = useApp(), G = grouped(L), [open, setOpen] = useState(false), [all, setAll] = useState(false), urgent = G.filter(g => ['crit', 'high'].includes(g.i.sev)).length, cap = Math.max(3, urgent), V = all ? G : G.slice(0, cap);
   return <Card t="Needs attention" c="need" a={<button type="button" className="lnk" onClick={() => go('insights')}>All insights</button>}>
     {!G.length && <p className="empty">Nothing needs attention right now.</p>}
     <ul>{V.map(({ i, kids }) => <li key={i.id} className={kids.length ? 'grp' : ''}><Row i={i} />{kids.length > 0 && <div className="kids"><button type="button" className="exp" aria-expanded={open} onClick={() => setOpen(!open)}><Icon n={open ? 'down' : 'next'} s={14} />{kids.length} contributing {kids.length > 1 ? 'factors' : 'factor'}</button>{open && kids.map(k => <Row key={k.id} i={k} sub />)}</div>}</li>)}</ul>
