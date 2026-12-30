@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp, status, can, log, bell, advance, rec } from './store.js';
-import { EQUIP, EQ, HALLS, TYPES, clock, stamp, uname, eqView, demandAt, capAt, pueNow, pueItems, pueDay, pueExpDay, point, points, fmt, STAGES, trend, path, units, totalCap, hallD, outlook, noise, healed, day } from './model.js';
+import { EQUIP, EQ, HALLS, TYPES, clock, stamp, uname, eqView, demandAt, capAt, pueNow, pueItems, pueDay, pueExpDay, point, points, fmt, STAGES, effects, schedD, trend, path, units, totalCap, hallD, outlook, noise, healed, day } from './model.js';
 import { insights, grouped, DRIVERS, capSeries, evFor, rng } from './insights.js';
 import { Icon, Sev, Prio, Health, Kind, Stage, Tag, Btn, Card, EqL, RecL, Tabs, Seg, Head, Stat, Line, HBar, Empty, Fld } from './ui.jsx';
 
@@ -48,6 +48,7 @@ function Insight({ i, L }) {
         {i.sim === 'cap' ? <CapChart sel={sel} h={300} /> : <Line h={280} now={X.x === 'min' ? s.now : 0} xf={X.x === 'min' ? clock : dx(s)} yf={v => v.toFixed(X.dp)} unit={X.unit === 'PUE' ? '' : X.unit} thr={X.thr} label={i.title} band={{ name: 'Forecast range', pts: X.band }} series={[{ name: 'Measured', color: S1, pts: X.hist }, { name: sel.length ? 'Forecast, no action' : 'Forecast', color: sel.length ? GR : S1, dash: '6 4', pts: X.base }, X.extra && { name: X.extra.name, color: S3, pts: X.extra.pts }, sel.length && { name: 'Forecast with action', color: S3, dash: '6 4', pts: X.alt(sel) }].filter(Boolean)} />}
         {i.sim === 'cap' && <CapCompare sel={sel} />}
       </Card>}
+      {kids.length > 0 && <MarginSteps kids={kids} />}
       {opts.length > 0 && <Card t="Potential interventions" sub="Advisory only. iChill does not control equipment. Work follows your approved site procedures.">
         <ul className="opts">{opts.map(o => <li key={o.id} className={sel.includes(o.id) ? 'on' : ''}><label><input type="checkbox" id={'opt-' + o.id} checked={sel.includes(o.id)} onChange={() => tg(o.id)} disabled={!i.sim} /><span><strong>{o.name}</strong><span className="ox"><b>Expected:</b> {o.eff}</span><span className="ox"><b>Lead time:</b> {o.lead}</span><span className="ox"><b>Watch for:</b> {o.risk}</span></span></label>
           {o.via === 'svc' && <SvcBtn eq={o.eq} title={o.name} ins={i.id} diag={i.evidence.slice(0, 3).map(e => e.l + ': ' + e.v)} />}{o.via === 'rec' && <Btn sm onClick={() => openRec(o.rec)}>Open {o.rec}</Btn>}{o.via === 'plan' && <Btn sm onClick={() => go('insights-capacity')}>Add to capacity plan</Btn>}</li>)}</ul>
@@ -55,12 +56,21 @@ function Insight({ i, L }) {
       </Card>}
       <Card t="Supporting evidence"><div className="scroll"><table className="stack"><thead><tr><th>Signal</th><th>Value</th><th>Source</th><th>Type</th></tr></thead><tbody>{i.evidence.map(e => <tr key={e.l}><td>{e.l}</td><td><strong>{e.v}</strong></td><td>{e.src}</td><td><Kind k={e.k} /></td></tr>)}</tbody></table></div></Card>
     </div><div className="col side">
-      {kids.length > 0 && <Card t="Related insights" sub="Each of these is driving this risk"><ul className="feed svc">{kids.map(k => <li key={k.id}><button type="button" className="lnk" onClick={() => go('insights-' + k.id)}>{k.b.t}</button><small>{k.b.f}{k.rec ? '. ' + k.rec.id + ', ' + STAGES[k.rec.stage].toLowerCase() : ''}</small></li>)}</ul></Card>}
       {!kids.length && <Card t="Contributing factors"><ul className="rows">{i.factors.map(f => <li key={f[0]}><div><strong>{f[0]}</strong> <Kind k={f[2]} /></div><p>{f[1]}</p></li>)}</ul></Card>}
       <Card t="Verification steps"><ul className="rows">{i.verify.map(v => { const t = s.tasks.find(t => t.title === v && t.ins === i.id); return <li key={v} className="vs"><span>{v}</span>{t ? <Tag t={t.done ? 'ok' : 'med'}>{t.done ? 'Done, ' + (t.done.ok ? 'normal' : 'abnormal') : 'With ' + uname(t.who).split(' ')[0]}</Tag> : <Btn sm disabled={!can(s, 'assign')} onClick={() => modal('assign', { eq: i.veq, title: v, opts: i.verify, recId: i.rec?.stage < 6 ? i.rec.id : null, ins: i.id })}>Assign</Btn>}</li>; })}</ul></Card>
       <Card t="What we don’t know"><ul className="plain">{i.unc.map(u => <li key={u}>{u}</li>)}</ul></Card>
       <Card t="Affected equipment"><p className="mut">{i.systems.join(', ')}</p><ul className="rows">{i.eq.map(e => <li key={e} className="vs"><span><EqL id={e} /> {TYPES[EQ[e].type]}</span><Health h={eqView(e, s).health} /></li>)}</ul></Card>
     </div></div></>;
+}
+/* Step-down from the planned margin to the forecast one. Every step is measured at the forecast peak, so they add up. */
+function MarginSteps({ kids }) {
+  const { s, go } = useApp(), x = effects(s), sg = v => (v < -0.04 ? '−' : v > 0.04 ? '+' : '') + Math.abs(v).toFixed(1), lo = Math.min(0, x.margin) - 0.15, hi = x.plan + 0.1, pc = v => (v - lo) / (hi - lo) * 100;
+  let run = x.plan; const R = [{ l: 'As planned', n: 'Every chiller healthy, Hall D on schedule', a: 0, b: x.plan, v: sg(x.plan), c: 'base' }];
+  if (x.reset) { R.push({ l: 'Setpoint change', n: 'Added by the response plan', a: run, b: run + x.reset, v: '+0.2', c: 'gain' }); run += x.reset; }
+  [...x.L].sort((a, b) => b.v - a.v).forEach(e => { const k = kids.find(i => i.id === e.id); R.push({ id: e.id, l: k?.b.t || e.id, n: k?.rec ? `${k.rec.id}, ${STAGES[k.rec.stage].toLowerCase()}` : 'Not yet investigated', a: run, b: run - e.v, v: '−' + e.v.toFixed(1), c: 'loss' }); run -= e.v; });
+  R.push({ l: 'Forecast margin', n: x.margin < -0.04 ? 'Short of N+1' : 'N+1 held', a: 0, b: x.margin, v: sg(x.margin), c: x.margin < -0.04 ? 'short' : 'base', tot: 1 });
+  return <Card t="How the margin was used up" sub={`MW above the N+1 limit at the ${clock(x.T)} forecast peak`}><ul className="wf2">{R.map(q => <li key={q.l} className={q.tot ? 'tot' : ''}><span>{q.id ? <button type="button" className="lnk" onClick={() => go('insights-' + q.id)}>{q.l}</button> : <b>{q.l}</b>}<small>{q.n}</small></span><div aria-hidden="true"><u style={{ left: pc(0) + '%' }} /><i className={q.c} style={{ left: pc(Math.min(q.a, q.b)) + '%', width: Math.max(0.6, Math.abs(pc(q.a) - pc(q.b))) + '%' }} /></div><strong className={q.c === 'short' ? 'c-high' : ''}>{q.v}</strong></li>)}</ul>
+    <p className="mut">{x.L.filter(e => e.alone > 0.04).length === x.L.length && x.margin < 0 ? 'Fixing any one of these would hold N+1 on the central forecast. ' : ''}Hall D is compared with the customer’s schedule of {schedD(x.T).toFixed(1)} MW at that time. CH-03 is an estimate.</p></Card>;
 }
 function SvcBtn({ eq, title, ins, diag }) {
   const { s, modal, openRec } = useApp(), r = s.recs.find(r => r.eq.includes(eq) && r.stage < 7);

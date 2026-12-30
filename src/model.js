@@ -113,6 +113,19 @@ export function outlook(s, ev = s.ev) {
   for (let t = n; t <= n + 360; t++) { const d = demandAt(s, t, ev); if (d > peak) { peak = d; at = t; } const g = capAt(s, t, ev) - d; if (g < minGap) minGap = g; if (g < -1e-6) lost++; }
   return { early: first(demandHi), mid: first((s, t, n, ev) => demandAt(s, t, ev)), late: first(demandLo), peak, at, minGap, lost };
 }
+// Customer's Hall D schedule: steady this afternoon, evening batch from 17:20
+export function schedD(t) {
+  if (t <= 0) return 2.6 + 0.5 * Math.min(1, Math.max(0, (t + 240) / 240));
+  if (t <= 180) return 3.1;
+  if (t <= 270) return 3.1 + 1.2 * (t - 180) / 90;
+  return t <= 510 ? 4.3 : 3.1;
+}
+/* What each condition takes from the N+1 margin, all measured at the same moment: the forecast peak */
+export function effects(s) {
+  const o = outlook(s), T = o.at, u = units(s, T), margin = capAt(s, T) - demandAt(s, T), reset = s.ev.reset != null && T >= s.ev.reset ? 0.2 : 0;
+  const L = [{ id: 'halld', v: Math.max(0, demandAt(s, T) - 4.3 - schedD(T)) }, { id: 'ch05', v: 1.6 - u['CH-05'] }, { id: 'ch03', v: 2.9 - u['CH-03'] }].filter(x => x.v > 0.04);
+  return { T, margin, reset, plan: margin - reset + L.reduce((a, x) => a + x.v, 0), L: L.map(x => ({ ...x, alone: margin + x.v })) };
+}
 export const noise = (k, a) => rnd(k) * a;
 export const measured = (s, t) => demandAt(s, t) + (t === s.now ? 0 : noise('d' + Math.round(t), 0.035));
 

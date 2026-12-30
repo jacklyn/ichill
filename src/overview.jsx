@@ -1,10 +1,10 @@
 import React, { useState, useRef, useLayoutEffect } from 'react';
 import { useApp, status, can } from './store.js';
-import { EQUIP, clock, stamp, uname, eqView, demandAt, demandHi, demandLo, capAt, measured, units, totalCap, pueNow, pueDay, PUE_EXP, STAGES } from './model.js';
+import { EQUIP, clock, stamp, uname, eqView, demandAt, demandHi, demandLo, capAt, measured, units, totalCap, pueNow, pueDay, PUE_EXP, STAGES, effects } from './model.js';
 import { insights, grouped, span } from './insights.js';
 import { Icon, Btn, Card, RecL, Prio, Kind, Stage } from './ui.jsx';
 
-const f1 = v => v.toFixed(1);
+const f1 = v => v.toFixed(1), signed = v => (v < -0.04 ? '−' : v > 0.04 ? '+' : '') + Math.abs(v).toFixed(1);
 
 /* The most important condition in one line, with one action */
 function banner(s, st, L) {
@@ -77,16 +77,16 @@ function Forecast({ st }) {
     <p className="redn"><b>N+1 is about spare capacity.</b> Above the limit, halls stay cooled up to {f1(totalCap(s, s.now))} MW, but one chiller failure could cause a shortfall.</p></Card>;
 }
 
-function Row({ i, sub }) {
+function Row({ i, sub, fx, over }) {
   const { s, go } = useApp(), p = i.id === 'capacity' && s.plans.capacity, own = p && p.stage !== 'verified' ? 'Plan ' + ({ submitted: 'awaiting approval', approved: 'approved', done: 'carried out', declined: 'declined' })[p.stage] : i.rec ? i.rec.stage === 0 && !i.rec.owner ? 'Reported, no owner' : `${STAGES[i.rec.stage]}${i.rec.owner ? ', ' + uname(i.rec.owner).split(' ')[0] : ''}` : 'Not yet investigated';
   return <a className={sub ? 'nr sub' : 'nr'} href={'#insights-' + i.id} onClick={e => { e.preventDefault(); go('insights-' + i.id); }}>
-    <span className="nt">{i.b.t}</span>{sub ? <span className="nd">{i.b.f}</span> : <><span className="nm"><Prio s={i.sev} />{i.b.w && <span>{i.b.w}</span>}<span>{own}</span></span><span className="ni">{i.b.imp}</span></>}{sub && <span className="nm">{own}</span>}<Icon n="next" s={16} /></a>;
+    <span className="nt">{i.b.t}</span>{sub ? <span className={'nd' + (fx?.alone < 0 ? ' c-high' : '')}>{fx ? signed(fx.alone) + ' MW' : '–'}</span> : <><span className="nm"><Prio s={i.sev} />{i.b.w && <span>{i.b.w}</span>}<span>{own}</span></span><span className="ni">{i.b.imp}</span></>}{sub && <span className="nm"><span>{own}</span><span>{i.b.late && !over ? 'Too late alone: ' + i.b.how.charAt(0).toLowerCase() + i.b.how.slice(1) : i.b.how}</span></span>}<Icon n="next" s={16} /></a>;
 }
-function Attention({ L }) {
-  const { go } = useApp(), G = grouped(L), [open, setOpen] = useState(false), [all, setAll] = useState(false), urgent = G.filter(g => ['crit', 'high'].includes(g.i.sev)).length, cap = Math.max(3, urgent), V = all ? G : G.slice(0, cap);
+function Attention({ L, st }) {
+  const { s, go } = useApp(), fx = effects(s), G = grouped(L), [open, setOpen] = useState(false), [all, setAll] = useState(false), urgent = G.filter(g => ['crit', 'high'].includes(g.i.sev)).length, cap = Math.max(3, urgent), V = all ? G : G.slice(0, cap);
   return <Card t="Needs attention" c="need" a={<button type="button" className="lnk" onClick={() => go('insights')}>All insights</button>}>
     {!G.length && <p className="empty">Nothing needs attention right now.</p>}
-    <ul>{V.map(({ i, kids }) => <li key={i.id} className={kids.length ? 'grp' : ''}><Row i={i} />{kids.length > 0 && <div className="kids"><button type="button" className="exp" aria-expanded={open} onClick={() => setOpen(!open)}><Icon n={open ? 'down' : 'next'} s={14} />{kids.length} contributing {kids.length > 1 ? 'factors' : 'factor'}</button>{open && kids.map(k => <Row key={k.id} i={k} sub />)}</div>}</li>)}</ul>
+    <ul>{V.map(({ i, kids }) => <li key={i.id} className={kids.length ? 'grp' : ''}><Row i={i} />{kids.length > 0 && <div className="kids"><button type="button" className="exp" aria-expanded={open} onClick={() => setOpen(!open)}><Icon n={open ? 'down' : 'next'} s={14} />{kids.length} contributing {kids.length > 1 ? 'factors' : 'factor'}</button>{open && <><p className="khead"><span>If only this were fixed</span><span>Margin at {clock(fx.T)}</span></p>{kids.map(k => <Row key={k.id} i={k} sub over={st.over} fx={fx.L.find(x => x.id === k.id)} />)}</>}</div>}</li>)}</ul>
     {G.length > cap && <button type="button" className="lnk more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${G.length - cap} more`}</button>}</Card>;
 }
 
@@ -109,7 +109,7 @@ export function Overview() {
   return <div className="ov">
     <section className={'brief ' + b.k}><Icon n={b.i} s={26} /><div><h1>{b.t}</h1><p>{b.d}</p></div>{b.cta && <Btn p={b.k !== 'ok'} onClick={() => go(b.to)}>{b.cta}</Btn>}</section>
     <Kpis st={st} />
-    <div className="prime"><div className="lane"><Forecast st={st} /><Changes /></div><div className="lane"><Attention L={L} />
+    <div className="prime"><div className="lane"><Forecast st={st} /><Changes /></div><div className="lane"><Attention L={L} st={st} />
       <Card t="Service activity" c="quiet svcc" a={<button type="button" className="lnk" onClick={() => go('service')}>All service</button>}><ul className="feed svc">{svc.map(r => <li key={r.id}><span><RecL id={r.id} /> {r.title}</span><small>{STAGES[r.stage]}{r.stage === 4 ? ', ' + stamp(r.eta, s.now) : ''}</small></li>)}{!svc.length && <li><small>No service under way.</small></li>}</ul></Card></div></div>
     <Card t="Equipment health" c="quiet health" a={<button type="button" className="lnk" onClick={() => go('equipment')}>Inventory</button>}><div className="hstack" aria-hidden="true">{H.map(([k, c]) => <i key={k} className={c} style={{ flex: cnt(k) }} />)}</div><dl className="hl">{H.map(([k, c]) => <React.Fragment key={k}><dt><i className={'sw ' + c} />{k}</dt><dd>{cnt(k)}</dd></React.Fragment>)}</dl></Card>
   </div>;
