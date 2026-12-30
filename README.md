@@ -28,6 +28,10 @@ Screenshots go to `test-output/`.
 - `src/store.js`: starting data and workflow actions
 - `src/insights.js`: predictive insights and intervention projections
 - `src/pages1.jsx`, `src/pages2.jsx`: the eight sections
+- `src/ops.js`: response options, data coverage and failure impact
+- `src/overview.jsx`: the overview, which adapts to operating state and role
+- `src/risk.jsx`: comparing, approving, tracking and closing a response
+- `src/topo.jsx`, `src/data.jsx`: system map and data sources
 - `src/willis.jsx`: the simulated assistant
 - `src/ui.jsx`, `src/style.css`: shared components and styling
 

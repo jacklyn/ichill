@@ -27,7 +27,7 @@ const T = (id, route, eq, who, o = {}) => ({ id, route, eq, who, title: 'Routine
 const L = (t, who, text, k = 'human') => ({ t, who, text, k });
 
 export const seed = () => ({
-  v: 2, now: 0, user: 'priya', seq: 100, ev: {}, fix: {}, plans: {}, read: 0,
+  v: 3, now: 0, risk: { owner: null, res: null }, hadB: null, drafts: [], user: 'priya', seq: 100, ev: {}, fix: {}, plans: {}, read: 0,
   recs: [
     { id: 'INV-1042', title: 'CH-03 losing efficiency and capacity', eq: ['CH-03'], stage: 1, owner: 'priya', pr: 'High', ins: 'ch03', impact: 'Lowers cooling available with N+1 held from 8.7 to 8.1 MW.', diag: ['Condenser approach 9.2 °F against 3.1 to 3.6 °F on peers', 'Efficiency 0.86 kW/ton against 0.56 to 0.59 on peers'], cause: 'Suspected condenser tube fouling. Not confirmed.', log: [L(-1720, 'system', 'Opened from insight: condenser approach above 6 °F for 48 hours', 'system'), L(-1690, 'priya', 'Took ownership. Compared against CH-01 and CH-02 at matching load.'), L(-300, 'priya', 'Sensor drift not ruled out. A manual approach reading would separate fouling from a bad sensor.')] },
     { id: 'INV-1039', title: 'UPS-B1 and B2 still in double conversion', eq: ['UPS-B1', 'UPS-B2'], stage: 0, owner: null, pr: 'Medium', ins: 'pue', impact: 'About 90 kW of extra losses. No effect on protection of the load.', diag: ['Efficiency 92.1% and 92.3% since Aug 12, against 98.5% before'], cause: 'Eco mode was not restored after battery work, according to the CMMS close-out.', log: [L(-3010, 'system', 'Opened from the CMMS: work order closed without the eco mode step ticked', 'system')] },
@@ -75,9 +75,9 @@ export function advance(d, to) {
   }
   let hit = null;
   for (let t = d.now; t <= to; t++) if (demandAt(d, t) > capAt(d, t) + 1e-6) { hit = t; break; }
-  if (hit != null && d.breach == null) { const keep = d.now; d.now = hit; d.breach = hit; log(d, 'Cooling demand passed the capacity available with N+1 held', { eq: ['CH-03'], k: 'measured', who: 'system' }); bell(d, 'Cooling demand is above the N+1 reserve limit', 'insights-capacity', 'high'); d.now = keep; }
+  if (hit != null && d.breach == null) { const keep = d.now; d.now = hit; d.breach = hit; d.hadB = d.hadB ?? hit; d.risk.res = null; log(d, 'Cooling demand passed the capacity available with N+1 held', { b: 'Cooling demand passed the N+1 limit', eq: ['CH-03'], k: 'measured', who: 'system' }); bell(d, 'Cooling demand is above the N+1 reserve limit', 'insights-capacity', 'high'); d.now = keep; }
   d.now = Math.max(d.now, to);
-  if (d.breach != null && demandAt(d, d.now) <= capAt(d, d.now)) { log(d, 'Cooling reserve is back within N+1', { eq: ['CH-03'], k: 'measured', who: 'system' }); d.breach = null; }
+  if (d.breach != null && demandAt(d, d.now) <= capAt(d, d.now)) { log(d, 'Cooling reserve is back within N+1', { b: 'Cooling margin back within N+1', eq: ['CH-03'], k: 'measured', who: 'system' }); d.breach = null; }
 }
 export function newRec(d, { title, eq, pr = 'Medium', impact = '', diag = [], cause = 'Not yet known', ins = null, owner = null, stage = 0 }) {
   const id = 'INV-' + (1043 + d.recs.filter(r => +r.id.slice(4) > 1042).length);
@@ -144,8 +144,38 @@ export function status(s) {
   const o = outlook(s), dem = demandAt(s, s.now), cap = capAt(s, s.now), over = dem > cap + 1e-6;
   return { o, dem, cap, over, head: cap - dem, level: over ? 'crit' : o.mid != null || o.early != null ? 'high' : 'ok' };
 }
+/* ---------- Response to the cooling risk ----------
+   Each step is a separate fact. Nothing moves on by itself. */
+export const LIFE = ['Risk detected', 'Response proposed', 'Response approved', 'Action taken', 'Outcome measured', 'Resolution verified'];
+export const PEAK_HI = 8.79; // today's forecast peak, top of its range
+export function closure(s) {
+  const p = s.plans.capacity, st = status(s), perm = capAt(s, s.now, { ...s.ev, reset: null }), back = [];
+  if (s.ev.ch5 != null) back.push('INV-1040'); if (s.ev.ch3fix != null) back.push('INV-1042');
+  const wait = back.filter(i => rec(s, i)?.stage < 7), live = p && ['submitted', 'approved', 'done', 'measured'].includes(p.stage);
+  return [
+    { id: 'out', t: live ? 'Response outcome measured' : 'N+1 margin restored', ok: live ? p.stage === 'measured' : !st.over && st.o.mid == null, d: live ? p.stage === 'measured' ? p.result : 'The plan is not yet measured against live data.' : `${st.head.toFixed(1)} MW above the limit now.` },
+    { id: 'perm', t: 'Margin holds without temporary measures', ok: perm >= PEAK_HI, d: `Repeating today’s peak needs up to ${PEAK_HI.toFixed(1)} MW. The plant can supply ${perm.toFixed(1)} MW with N+1 held${s.ev.ch5 == null ? ', and CH-05 is still offline' : ''}.` },
+    { id: 'ver', t: 'Returned equipment verified', ok: back.length > 0 && !wait.length, d: !back.length ? 'No contributing equipment has been returned yet.' : wait.length ? 'Waiting for verification.' : 'Performance checked after the work.', recs: wait },
+  ];
+}
+export function life(s) {
+  const p = s.plans.capacity; if (s.risk.res) return 5;
+  return p ? { submitted: 1, approved: 2, done: 3, measured: 4 }[p.stage] ?? 0 : 0;
+}
+const acted = s => ['done', 'measured'].includes(s.plans.capacity?.stage);
+/* normal, emerging, incident or recovery: read from the data, never set by hand */
+export function mode(s) {
+  const st = status(s);
+  if (st.over) return 'incident';
+  if (st.o.mid != null || st.o.early != null && !acted(s) && !s.risk.res) return 'emerging';
+  if ((acted(s) || s.hadB != null) && !s.risk.res) return 'recovery';
+  return s.recs.some(r => r.stage === 6 && r.pr !== 'Low') ? 'recovery' : 'normal';
+}
+export const riskOpen = s => ['emerging', 'incident'].includes(mode(s));
+export const riskClosing = s => !riskOpen(s) && !s.risk.res && (acted(s) || s.hadB != null);
+export const toVerify = s => s.recs.filter(r => r.stage === 6);
 export const inMin = (s, a) => clock(s.now + a);
 export const can = (s, what) => {
   const r = USERS[s.user].role;
-  return { approve: r === 'manager', plan: r !== 'technician', service: r !== 'technician', verify: r !== 'technician', assign: r !== 'technician' }[what];
+  return { approve: r === 'manager', eng: r === 'engineer', plan: r !== 'technician', service: r !== 'technician', verify: r !== 'technician', assign: r !== 'technician' }[what];
 };

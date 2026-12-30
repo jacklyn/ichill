@@ -2,20 +2,22 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Ctx, seed, advance, addTask, addObs, newRec, log, bell, rec, status, can, impactOf, telemetryDiag, openRec as findOpen, fieldsFor } from './store.js';
 import { USERS, EQUIP, EQ, TYPES, PROVIDERS, clock, stamp, day, uname, demandAt } from './model.js';
-import { Icon, Btn, Sheet, Fld, Seg, Tag } from './ui.jsx';
+import { Icon, Ai, Btn, Sheet, Fld, Seg, Tag } from './ui.jsx';
 import { Overview } from './overview.jsx';
 import { Insights, Thermal, Energy } from './pages1.jsx';
 import { Equipment, EquipDetail, Rounds, Service, RecDetail, Reports, OBS, Photos } from './pages2.jsx';
-import { Willis } from './willis.jsx';
+import { Willis, DraftReview } from './willis.jsx';
+import { Approve } from './risk.jsx';
+import { Data } from './data.jsx';
 
 const NAV = [['overview', 'Overview', 'home'], ['insights', 'Insights', 'bulb'], ['thermal', 'Thermal management', 'flow'], ['energy', 'Energy', 'bolt'], ['equipment', 'Equipment', 'box'], ['rounds', 'Rounds', 'clip'], ['service', 'Service and maintenance', 'tool'], ['reports', 'Reports', 'doc']];
-const PG = { overview: Overview, insights: Insights, thermal: Thermal, energy: Energy, equipment: Equipment, rounds: Rounds, service: Service, reports: Reports };
+const PG = { overview: Overview, insights: Insights, thermal: Thermal, energy: Energy, equipment: Equipment, rounds: Rounds, service: Service, reports: Reports, data: Data };
 const parse = () => { const h = location.hash.slice(1), i = h.indexOf('-'), p = i < 0 ? h : h.slice(0, i); return PG[p] ? [p, i < 0 ? null : h.slice(i + 1)] : ['overview', null]; };
-const KEY = 'ichill-session-2';
-const load = d => { if (d?.v === 2) return d; try { const x = JSON.parse(sessionStorage.getItem(KEY)); if (x?.v === 2) return x; } catch { /* storage unavailable */ } return seed(); };
+const KEY = 'ichill-session-3';
+const load = d => { if (d?.v === 3) return d; try { const x = JSON.parse(sessionStorage.getItem(KEY)); if (x?.v === 3) return x; } catch { /* storage unavailable */ } return seed(); };
 
 function App({ data }) {
-  const [s, set] = useState(() => load(data)), [route, setRoute] = useState(parse), [stack, setStack] = useState([]), [md, setMd] = useState(null), [toasts, setT] = useState([]), [w, setW] = useState(false), [pop, setPop] = useState(null), [more, setMore] = useState(false);
+  const [s, set] = useState(() => load(data)), [route, setRoute] = useState(parse), [stack, setStack] = useState([]), [md, setMd] = useState(null), [toasts, setT] = useState([]), [w, setW] = useState(false), [pop, setPop] = useState(null), [more, setMore] = useState(false), [pend, setPend] = useState(null);
   const cur = useRef(s), pos = useRef({}), here = useRef(location.hash), back = useRef(false), tn = useRef(0);
   cur.current = s;
   useEffect(() => { try { sessionStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ } }, [s]);
@@ -29,28 +31,28 @@ function App({ data }) {
   const act = f => set(o => { const n = structuredClone(o); f(n); return n; });
   const toast = m => { const k = ++tn.current; setT(t => [...t.slice(-2), { k, m }]); setTimeout(() => setT(t => t.filter(x => x.k !== k)), 4500); };
   const push = x => setStack(z => z.at(-1)?.id === x.id ? z : [...z, x]);
-  const ctx = { s, act, go, toast, openEq: id => push({ t: 'eq', id }), openRec: id => push({ t: 'rec', id }), close: () => setStack([]), modal: (t, p) => setMd({ t, p }), setWillis: setW };
-  const P = PG[route[0]], u = USERS[s.user], st = status(s), top = stack.at(-1), un = s.bells.filter(b => b.n > s.read).length, req = s.tasks.filter(t => !t.done && t.route === 'Verification requests').length, nb = { insights: st.level !== 'ok' ? '!' : null, rounds: req || null };
+  const ctx = { s, act, go, toast, openEq: id => push({ t: 'eq', id }), openRec: id => push({ t: 'rec', id }), close: () => setStack([]), modal: (t, p) => setMd({ t, p }), setWillis: setW, ask: q => { setPend(p => ({ q, n: (p?.n || 0) + 1 })); setW(true); } };
+  const P = PG[route[0]], u = USERS[s.user], st = status(s), top = stack.at(-1), un = s.bells.filter(b => b.n > s.read).length, req = s.tasks.filter(t => !t.done && t.route === 'Verification requests').length, ap = u.role === 'manager' ? (s.plans.capacity?.stage === 'submitted') + s.drafts.filter(d => d.st === 'review').length : 0, nb = { overview: ap || null, insights: st.level !== 'ok' && u.role !== 'technician' ? '!' : null, rounds: u.role === 'technician' && req || null };
   const nav = NAV.map(([k, l, i]) => <a key={k} href={'#' + k} aria-current={route[0] === k ? 'page' : undefined} onClick={e => { e.preventDefault(); go(k); }}><Icon n={i} />{l}{nb[k] && <b>{nb[k]}</b>}</a>);
   return <Ctx.Provider value={ctx}><div className={'app' + (w ? ' wo' : '')}>
-    <nav className="sidebar" aria-label="Main"><div className="logo">iChill</div>{nav}<p className="foot"><Icon n="lock" s={15} />Runs on site. Read-only link to BMS, DCIM and CMMS.</p><p className="foot">Fictional site and sample data.</p></nav>
+    <nav className="sidebar" aria-label="Main"><div className="logo">iChill</div>{nav}<a href="#data" className="dsl" aria-current={route[0] === 'data' ? 'page' : undefined} onClick={e => { e.preventDefault(); go('data'); }}><Icon n="flow" />Data sources</a><p className="foot"><Icon n="lock" s={15} />Runs on site. BMS, DCIM and CMMS stay in charge.</p><p className="foot">Fictional site and sample data.</p></nav>
     <div className="body">
       <header className="top">
         <div className="popw"><button type="button" className="site" aria-expanded={pop === 'site'} onClick={() => setPop(pop === 'site' ? null : 'site')}><span><strong>ATL1</strong><small>Lithia Springs, GA</small></span><Icon n="down" s={14} /></button>
           {pop === 'site' && <div className="pop"><button type="button" aria-current="true" onClick={() => setPop(null)}><Icon n="ok" /><span>ATL1 Lithia Springs<small>4 halls, 7.4 MW IT</small></span></button>{['ATL2 Douglasville', 'CLT1 Charlotte'].map(x => <button type="button" key={x} disabled><Icon n="lock" /><span>{x}<small>Not in your access. Ask your site administrator.</small></span></button>)}</div>}</div>
         <button type="button" className="fresh" onClick={() => { act(d => advance(d, d.now + 5)); toast('Data refreshed to ' + clock(s.now + 5)); }} title="Load the next 5 minutes of data"><Icon n="ref" s={16} /><span>Data at {clock(s.now)}<small>{day(s.now)}</small></span></button>
         <span className="sp" />
-        <button type="button" className={'wb' + (w ? ' on' : '')} aria-pressed={w} onClick={() => setW(!w)}><Icon n="chat" /><span>Ask Willis</span></button>
+        <button type="button" className={'wb' + (w ? ' on' : '')} aria-pressed={w} onClick={() => setW(!w)}><Ai s={18} label="AI assistant" /><span>Ask Willis</span></button>
         <div className="popw"><button type="button" className="ib" aria-label={`Notifications, ${un} new`} aria-expanded={pop === 'bell'} onClick={() => { setPop(pop === 'bell' ? null : 'bell'); }}><Icon n="bell" s={20} />{un > 0 && <b className="cnt">{un}</b>}</button>
           {pop === 'bell' && <div className="pop r"><div className="ph2"><strong>Notifications</strong><button type="button" className="lnk" onClick={() => act(d => { d.read = Math.max(...d.bells.map(b => b.n)); })}>Mark all read</button></div><div className="nl">{s.bells.slice().reverse().map(b => <button type="button" key={b.n} onClick={() => { act(d => { d.read = Math.max(d.read, b.n); }); go(b.to); }}><Icon n={b.sev === 'high' ? 'warn' : 'info'} /><span className={b.n > s.read ? 'new' : ''}>{b.text}<small>{stamp(b.t, s.now)}</small></span></button>)}</div></div>}</div>
         <div className="popw"><button type="button" className="me" aria-label={`Signed in as ${u.name}`} aria-expanded={pop === 'me'} onClick={() => setPop(pop === 'me' ? null : 'me')}><i>{u.ini}</i><span>{u.name}<small>{u.title}</small></span></button>
-          {pop === 'me' && <div className="pop r"><div className="ph2"><strong>Switch user</strong></div>{Object.values(USERS).map(x => <button type="button" key={x.id} aria-current={x.id === s.user} onClick={() => { act(d => { d.user = x.id; }); setPop(null); toast(`Signed in as ${x.name}`); if (x.role === 'technician') go('rounds'); }}><i className="av">{x.ini}</i><span>{x.name}<small>{x.title}</small></span></button>)}<button type="button" onClick={() => { set(seed()); setPop(null); setStack([]); toast('Session data restored'); go('overview'); }}><Icon n="ref" /><span>Restore starting data<small>Clears changes made in this session</small></span></button></div>}</div>
+          {pop === 'me' && <div className="pop r"><div className="ph2"><strong>Switch user</strong></div>{Object.values(USERS).map(x => <button type="button" key={x.id} aria-current={x.id === s.user} onClick={() => { act(d => { d.user = x.id; }); setPop(null); toast(`Signed in as ${x.name}`); go('overview'); }}><i className="av">{x.ini}</i><span>{x.name}<small>{x.title}</small></span></button>)}<button type="button" onClick={() => { set(seed()); setPop(null); setStack([]); toast('Session data restored'); go('overview'); }}><Icon n="ref" /><span>Restore starting data<small>Clears changes made in this session</small></span></button></div>}</div>
       </header>
-      <main><P id={route[1]} key={route[0]} />{route[1] && !['halls', 'forecast', 'done', 'handoff'].includes(route[1]) && <p className="bk"><button type="button" className="lnk" onClick={() => go(route[0])}><Icon n="back" s={15} />All {NAV.find(n => n[0] === route[0])[1].toLowerCase()}</button></p>}</main>
+      <main><P id={route[1]} key={route[0] + (/^(health|data)-/.test(route[1]) ? route[1] : '')} />{route[1] && !['halls', 'forecast', 'done', 'handoff'].includes(route[1]) && !/^(health|data)-/.test(route[1]) && <p className="bk"><button type="button" className="lnk" onClick={() => go(route[0])}><Icon n="back" s={15} />All {NAV.find(n => n[0] === route[0])[1].toLowerCase()}</button></p>}</main>
     </div>
-    {w && <Willis route={route} ctxEq={top?.t === 'eq' ? top.id : null} ctxRec={top?.t === 'rec' ? top.id : null} />}
-    <nav className="tabbar" aria-label="Main, mobile">{[['overview', 'Overview', 'home'], ['insights', 'Insights', 'bulb'], ['rounds', 'Rounds', 'clip'], ['service', 'Service', 'tool']].map(([k, l, i]) => <button type="button" key={k} aria-current={route[0] === k ? 'page' : undefined} onClick={() => go(k)}><Icon n={i} s={21} />{l}{nb[k] && <b className="cnt">{nb[k]}</b>}</button>)}<button type="button" aria-expanded={more} onClick={() => setMore(true)}><Icon n="more" s={21} />More</button></nav>
-    {more && <Sheet title="Menu" onClose={() => setMore(false)}><div className="mnav">{nav}</div><p className="mut">Runs on site with a read-only link to BMS, DCIM and CMMS. Fictional site and sample data.</p></Sheet>}
+    {w && <Willis pend={pend} route={route} ctxEq={top?.t === 'eq' ? top.id : null} ctxRec={top?.t === 'rec' ? top.id : null} />}
+    <nav className="tabbar" aria-label="Main, mobile">{(u.role === 'technician' ? [['overview', 'My shift', 'home'], ['rounds', 'Rounds', 'clip'], ['equipment', 'Equipment', 'box'], ['service', 'Service', 'tool']] : [['overview', 'Overview', 'home'], ['insights', 'Insights', 'bulb'], ['thermal', 'Thermal', 'flow'], ['service', 'Service', 'tool']]).map(([k, l, i]) => <button type="button" key={k} aria-current={route[0] === k ? 'page' : undefined} onClick={() => go(k)}><Icon n={i} s={21} />{l}{nb[k] && <b className="cnt">{nb[k]}</b>}</button>)}<button type="button" aria-expanded={more} onClick={() => setMore(true)}><Icon n="more" s={21} />More</button></nav>
+    {more && <Sheet title="Menu" onClose={() => setMore(false)}><div className="mnav">{nav}</div><button type="button" className="lnk" onClick={() => go('data')}>Data sources</button><p className="mut">Fictional site and sample data.</p></Sheet>}
     {top && <Sheet side wide key={stack.length + top.id} title={top.t === 'eq' ? `${top.id} ${TYPES[EQ[top.id].type]}` : `${top.id} ${rec(s, top.id).title}`} onClose={() => setStack([])}>{stack.length > 1 && <button type="button" className="lnk bk" onClick={() => setStack(stack.slice(0, -1))}><Icon n="back" s={15} />Back to {stack.at(-2).id}</button>}{top.t === 'eq' ? <EquipDetail id={top.id} /> : <RecDetail id={top.id} />}</Sheet>}
     {md && <Modal {...md} done={() => setMd(null)} />}
     <div className="toasts" role="status">{toasts.map(t => <div key={t.k}><Icon n="ok" />{t.m}</div>)}</div>
@@ -58,7 +60,7 @@ function App({ data }) {
 }
 
 const EqSel = ({ id, v, on }) => <select id={id} value={v} onChange={e => on(e.target.value)}><option value="" disabled>Choose equipment</option>{Object.entries(TYPES).map(([k, l]) => <optgroup key={k} label={l}>{EQUIP.filter(e => e.type === k).map(e => <option key={e.id} value={e.id}>{e.id}, {e.loc}</option>)}</optgroup>)}</select>;
-function Modal({ t, p, done }) { const M = { assign: Assign, report: Report, newrec: NewRec, service: Svc }[t]; return <M p={p} done={done} />; }
+function Modal({ t, p, done }) { const M = { assign: Assign, report: Report, newrec: NewRec, service: Svc, approve: Approve, draft: DraftReview }[t]; return <M p={p} done={done} />; }
 
 function Assign({ p, done }) {
   const { s, act, toast } = React.useContext(Ctx), O = [...new Set(p.opts || [p.title])], [ti, setTi] = useState(p.title), [who, setWho] = useState('dana'), [why, setWhy] = useState(''), [pr, setPr] = useState('Priority'), dup = s.tasks.find(x => !x.done && x.title === ti && x.eq === p.eq);
@@ -75,6 +77,7 @@ function Report({ p, done }) {
     <Fld l="Equipment"><EqSel id="rp-eq" v={eq} on={setEq} /></Fld><div className="two"><Fld l="What is it?"><select id="rp-ty" value={ty} onChange={e => setTy(e.target.value)}>{OBS.map(o => <option key={o}>{o}</option>)}</select></Fld><div className="fld"><span>How serious?</span><Seg label="Severity" v={sev} on={setSev} items={['Minor', 'Moderate', 'Severe'].map(x => [x, x])} /></div></div>
     <Fld l="Describe it"><textarea id="rp-n" rows="3" value={note} onChange={e => setNote(e.target.value)} placeholder="Where, when and how it compares with the unit next to it" /></Fld>
     {eq && <Fld l={`${fieldsFor(eq)[0][1]}, if you took one`}><div className="unit"><input id="rp-r" inputMode="decimal" value={r[fieldsFor(eq)[0][0]] || ''} onChange={e => setR({ [fieldsFor(eq)[0][0]]: e.target.value.replace(/[^\d.]/g, '') })} /><i>{fieldsFor(eq)[0][2]}</i></div></Fld>}
+    {eq && <p className="mut">Attached for you: location, live readings{telemetryDiag(s, eq).length ? ', including ' + telemetryDiag(s, eq)[0].toLowerCase() : ''}, and recent history.</p>}
     <Photos n={ph} set={setPh} /><label className="ckl"><input type="checkbox" id="rp-e" checked={esc} onChange={e => setEsc(e.target.checked)} />Escalate to an engineer</label>{op && <p className="note"><Icon n="info" />{op.id} is already open on {eq}. This will be added to it.</p>}</Sheet>;
 }
 function NewRec({ p, done }) {

@@ -1,5 +1,5 @@
 import { demandAt, demandHi, demandLo, capAt, measured, outlook, pueDay, pueExpDay, pueNow, trend, point, fmt, hallD, schedD, effects, healed, clock, units, noise } from './model.js';
-import { status, openRec, rec } from './store.js';
+import { status, openRec, rec, riskOpen, riskClosing, closure } from './store.js';
 
 const rng = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
 export const evFor = (s, sel) => {
@@ -27,9 +27,9 @@ export function insights(s) {
   const st = status(s), o = st.o, plan = s.plans.capacity, c3 = healed(s, 'CH-03'), pmp = healed(s, 'CHWP-02'), ups = healed(s, 'UPS-B1'), pue = pueNow(s), ch5 = units(s, s.now)['CH-05'] > 0, lin = c3 ? 0 : 410;
   const win = o.early != null && o.late != null ? `${o.early} to ${o.late} min` : o.mid != null ? `about ${o.mid} min` : null;
   const L = [];
-  const capOpen = st.over || o.mid != null || o.early != null;
+  const capOpen = riskOpen(s), closing = riskClosing(s), cl = closing ? closure(s) : [], clN = cl.filter(x => x.ok).length;
   L.push({
-    id: 'capacity', cat: 'Cooling capacity', sev: st.over ? 'crit' : capOpen ? 'high' : 'ok', done: !capOpen, eq: ['CH-03', 'CDU-D1', 'CDU-D2', 'CDU-D3', 'CDU-D4'], systems: ['Chilled-water plant', 'Hall D'], conf: 'Medium to high',
+    id: 'capacity', cat: 'Cooling capacity', sev: st.over ? 'crit' : capOpen ? 'high' : closing ? 'med' : 'ok', live: capOpen, done: !capOpen && !closing, ai: 1, eq: ['CH-03', 'CDU-D1', 'CDU-D2', 'CDU-D3', 'CDU-D4'], systems: ['Chilled-water plant', 'Hall D'], conf: 'Medium to high',
     title: st.over ? 'Cooling demand is above the N+1 reserve limit' : capOpen ? 'Cooling reserve forecast to fall below N+1' : 'Cooling reserve forecast to hold through the evening',
     when: st.over ? 'Now' : win ? 'In ' + win : 'No constraint in the next 6 hours', slot: st.over ? [2, 2] : capOpen ? [2, 3] : [1, 1],
     sum: st.over ? `Demand is ${st.dem.toFixed(2)} MW against ${st.cap.toFixed(2)} MW available with N+1 held. All halls are still being cooled, but losing one large chiller would now leave a shortfall.` : capOpen ? `Demand is forecast to reach ${o.peak.toFixed(1)} MW near ${clock(o.at)}. The plant can supply ${st.cap.toFixed(1)} MW with N+1 held. The limit is expected in ${win}.` : `Peak demand is forecast at ${o.peak.toFixed(1)} MW against at least ${st.cap.toFixed(1)} MW available with N+1 held.`,
@@ -53,12 +53,12 @@ export function insights(s) {
     ], sim: 'cap',
   });
   L.push({
-    id: 'pue', cat: 'Energy efficiency', sev: pue > 1.52 ? 'med' : pue > 1.46 ? 'low' : 'ok', done: c3 && ups, eq: ['CH-03', 'UPS-B1', 'UPS-B2', 'CRAH-B3'], systems: ['Chilled-water plant', 'Air-cooled halls', 'Hall B power'], conf: 'Medium',
+    ai: 1, id: 'pue', cat: 'Energy efficiency', sev: pue > 1.52 ? 'med' : pue > 1.46 ? 'low' : 'ok', done: c3 && ups, eq: ['CH-03', 'UPS-B1', 'UPS-B2', 'CRAH-B3'], systems: ['Chilled-water plant', 'Air-cooled halls', 'Hall B power'], conf: 'Medium',
     title: `PUE is ${pue.toFixed(2)} against an expected 1.40`, when: 'Building since Aug 6', slot: [0, 1],
     sum: `Halls A to C use about ${Math.round((pue - 1.4) * 4000)} kW more than expected at a steady 4.0 MW of IT load. ${c3 ? 'CH-03 has been repaired. The remainder sits with UPS mode, unmetered load and smaller items.' : 'CH-03 is measurably inefficient, but its own extra power is only about 70 kW of that.'}`,
     why: 'There is no thermal event, and SLAs are being met. The cost is energy, plus fans and pumps working closer to their limits.',
     next: 'Review the breakdown, then deal with CH-03 and the UPS mode separately',
-    evidence: [{ l: 'PUE, Halls A to C', v: pue.toFixed(2), src: 'Utility and PDU meters', k: M }, { l: 'Expected at this load and weather', v: '1.40', src: 'Site baseline model', k: 'Modeled' }, { l: 'IT load', v: '4.0 MW, within 2% for 14 days', src: 'PDU meters', k: M }, { l: 'CH-03 efficiency', v: V(s, 'CH-03', 'eff'), src: 'Derived from power and flow', k: M }, { l: 'UPS-B1 efficiency', v: V(s, 'UPS-B1', 'eta'), src: 'UPS meter via BMS', k: M }],
+    evidence: [{ l: 'PUE, Halls A to C', v: pue.toFixed(2), src: 'Utility and PDU meters', k: M }, { l: 'Expected at this load and weather', v: '1.40', src: 'Site baseline model', k: 'Modeled' }, { l: 'IT load', v: '4.0 MW, within 2% for 14 days', src: 'PDU meters', k: M }, { l: 'CH-03 efficiency', v: V(s, 'CH-03', 'eff'), src: 'Derived from power and flow', k: 'Estimated' }, { l: 'UPS-B1 efficiency', v: V(s, 'UPS-B1', 'eta'), src: 'UPS meter via BMS', k: M }],
     factors: [['CH-03 direct power', c3 ? 'Resolved.' : 'About 70 kW after sharing plant energy with Hall D.', M], ['Fans, pumps and towers working harder', c3 ? 'Mostly recovered since the repair.' : 'About 440 kW. The timing matches CH-03’s warmer supply water, but the link is not proven.', S], ['UPS-B1 and B2 mode', ups ? 'Eco mode restored.' : 'About 90 kW since Aug 12.', M], ['Unmetered balance', 'About 200 kW cannot be placed with current submetering.', 'Unexplained']],
     verify: ['Confirm UPS operating mode on the front panel', 'Check CRAH-B3 filter differential pressure'], veq: 'UPS-B1',
     unc: ['Repairing CH-03 may not return every fan and pump saving. The projection assumes about 80%.', 'Around 200 kW has no identified cause.'],
@@ -66,12 +66,12 @@ export function insights(s) {
     sim: { unit: 'PUE', dp: 2, thr: [{ y: 1.4, label: 'Expected 1.40' }], hist: rng(-14, 0, 56).map(x => [x, x === 0 ? pue : pueDay(x + s.now / 1440)]), ...drift(pue, pue + (c3 ? 0 : 0.03), 0.03), alt: sel => ease(pue, pue - (sel.includes('clean') && !c3 ? 0.1025 : 0) - (sel.includes('eco') && !ups ? 0.0225 : 0), 1) },
   });
   L.push({
-    id: 'ch03', cat: 'Equipment degradation', sev: c3 ? 'ok' : 'high', done: c3, eq: ['CH-03'], systems: ['Chilled-water plant'], conf: 'High that it is degraded, medium on cause',
+    ai: 1, id: 'ch03', cat: 'Equipment degradation', sev: c3 ? 'ok' : 'high', done: c3, eq: ['CH-03'], systems: ['Chilled-water plant'], conf: 'High that it is degraded, medium on cause',
     title: c3 ? 'CH-03 performance is back in line with peers' : 'CH-03 is losing efficiency and capacity', when: c3 ? 'Repaired' : 'Alarm limit in 6 to 11 days', slot: [0, 5],
     sum: c3 ? `Condenser approach is ${V(s, 'CH-03', 'appr')} and efficiency is ${V(s, 'CH-03', 'eff')}.` : 'It uses about 50% more power per ton than CH-01 and CH-02, which are the same model at a similar load. Available capacity has dropped from 2.9 to about 2.3 MW.',
     why: 'This one chiller lowers the site’s N+1 limit from 8.7 to 8.1 MW. That is why today’s demand is a problem.',
     next: c3 ? 'Keep on the watch list for 14 days' : 'Get a manual approach reading, then plan service',
-    evidence: [{ l: 'Condenser approach', v: V(s, 'CH-03', 'appr'), src: 'BMS, peers 3.1 to 3.6 °F', k: M }, { l: 'Efficiency', v: V(s, 'CH-03', 'eff'), src: 'Derived, peers 0.56 to 0.59 kW/ton', k: M }, { l: 'Supply water temperature', v: V(s, 'CH-03', 'chws'), src: 'BMS, limit 46 °F', k: M }, { l: 'Entering condenser water', v: V(s, 'CH-03', 'ecw'), src: 'BMS, same as peers', k: M }, { l: 'Last tube cleaning', v: 'Jul 22, 2025', src: 'CMMS', k: C }],
+    evidence: [{ l: 'Condenser approach', v: V(s, 'CH-03', 'appr'), src: 'BMS, peers 3.1 to 3.6 °F', k: M }, { l: 'Efficiency', v: V(s, 'CH-03', 'eff'), src: 'Derived, peers 0.56 to 0.59 kW/ton', k: 'Estimated' }, { l: 'Supply water temperature', v: V(s, 'CH-03', 'chws'), src: 'BMS, limit 46 °F', k: M }, { l: 'Entering condenser water', v: V(s, 'CH-03', 'ecw'), src: 'BMS, same as peers', k: M }, { l: 'Last tube cleaning', v: 'Jul 22, 2025', src: 'CMMS', k: C }],
     factors: [['Condenser tube fouling', 'Fits a rising approach with normal entering water. The last cleaning was 13 months ago.', c3 ? C : S], ['Non-condensable gas in the refrigerant', 'Can look similar. The March analysis was normal.', c3 ? 'Ruled out' : S], ['Sensor drift', 'Unlikely, since power and capacity have moved too.', c3 ? 'Ruled out' : S]],
     verify: ['Take a manual condenser approach reading', 'Check condenser strainer differential pressure', 'Check purge unit run hours'], veq: 'CH-03',
     unc: ['Tubes have not been inspected, so fouling remains a suspected cause.', 'The time to alarm assumes the trend keeps its current slope.'],
@@ -80,7 +80,7 @@ export function insights(s) {
   });
   const pr = openRec(s, 'CHWP-02'), ob = s.obs.find(x => x.eq === 'CHWP-02');
   L.push({
-    id: 'pump', cat: 'Equipment degradation', sev: pmp ? 'ok' : ob ? 'med' : 'low', done: pmp, eq: ['CHWP-02'], systems: ['Chilled-water distribution'], conf: ob ? 'Medium' : 'Low until checked in person',
+    ai: 1, id: 'pump', cat: 'Equipment degradation', sev: pmp ? 'ok' : ob ? 'med' : 'low', done: pmp, eq: ['CHWP-02'], systems: ['Chilled-water distribution'], conf: ob ? 'Medium' : 'Low until checked in person',
     title: pmp ? 'CHWP-02 vibration is back to normal' : 'CHWP-02 vibration is rising with no BMS alarm', when: pmp ? 'Repaired' : 'Alert limit in 8 to 16 days', slot: [0, 5],
     sum: pmp ? `Drive-end vibration is ${V(s, 'CHWP-02', 'vib')} after the repair.` : `Drive-end vibration has gone from 2.1 to 4.6 mm/s in 9 days. The site alert limit is 7.1 mm/s. ${ob ? 'A technician has reported ' + ob.type.toLowerCase() + ' at the pump.' : 'Nobody has checked the pump in person since the night shift noted a rougher sound.'}`,
     why: 'CHWP-04 is on standby, so cooling is not at risk today. A bearing failure would use up the pump reserve.',
@@ -94,7 +94,7 @@ export function insights(s) {
   });
   const hd = hallD(s), sc = schedD(s.now), fx = effects(s), eff = id => fx.L.find(x => x.id === id), pkOver = eff('halld')?.v || 0;
   L.push({
-    id: 'halld', cat: 'Cooling demand change', sev: 'med', done: s.now > 420 || hd - sc < 0.04 && pkOver < 0.04, eq: ['CDU-D1', 'CDU-D2', 'CDU-D3', 'CDU-D4'], systems: ['Hall D'], conf: 'High',
+    ai: 1, id: 'halld', cat: 'Cooling demand change', sev: 'med', done: s.now > 420 || hd - sc < 0.04 && pkOver < 0.04, eq: ['CDU-D1', 'CDU-D2', 'CDU-D3', 'CDU-D4'], systems: ['Hall D'], conf: 'High',
     title: s.now > 420 ? 'Hall D load has come back down' : 'Hall D load is running above the customer schedule', when: 'Since 13:05', slot: [1, 3],
     sum: `Hall D is rejecting ${hd.toFixed(1)} MW. The customer schedule shows ${sc.toFixed(1)} MW for this hour.`, why: 'Hall D drives the site’s demand peak today. Its CDUs have room, but the central plant has little.',
     next: 'Contact the customer about the remaining batch schedule',
@@ -119,7 +119,7 @@ export function insights(s) {
     opts: [{ id: 'oil', name: 'Change gearbox oil overnight', eff: 'Resets the 2,000-hour interval', lead: '2 h', risk: 'Three cells carry overnight load', via: 'svc', eq: 'CT-02' }], sim: null,
   });
   const c3v = point('CH-03', 'eff', s)?.v, hdOver = Math.max(0, hd - sc), at = `at the ${clock(fx.T)} peak`, ef = id => eff(id) ? `−${eff(id).v.toFixed(1)} MW ${at}` : 'No effect ' + at, B = {
-    capacity: { t: st.over ? 'Cooling redundancy below N+1' : capOpen ? 'Cooling redundancy at risk' : 'Cooling redundancy holding', w: st.over ? 'Now' : o.early != null ? span(o, 'min') : null, imp: st.over ? `Demand is ${(st.dem - st.cap).toFixed(2)} MW over resilient capacity.` : o.mid != null ? `Forecast demand exceeds resilient capacity by ${(-o.minGap).toFixed(1)} MW.` : o.early != null ? 'The top of the forecast range reaches the N+1 limit.' : 'Forecast demand stays within resilient capacity.' },
+    capacity: { t: st.over ? 'Cooling redundancy below N+1' : capOpen ? 'Cooling redundancy at risk' : closing ? 'Cooling risk not yet closed' : 'Cooling redundancy holding', w: st.over ? 'Now' : o.early != null ? span(o, 'min') : null, imp: st.over ? `Demand is ${(st.dem - st.cap).toFixed(2)} MW over resilient capacity.` : o.mid != null ? 'After that point, one chiller failure could cause a shortfall.' : closing ? `Margin is back. ${clN} of ${cl.length} closure checks are done.` : o.early != null ? 'The top of the forecast range reaches the N+1 limit.' : 'Forecast demand stays within resilient capacity.' },
     ch03: { t: c3 ? 'CH-03 performance restored' : 'CH-03 performance degradation', w: c3 ? null : '6–11 days to alarm', imp: c3 ? 'Back in line with comparable chillers.' : 'About 50% more power per ton than comparable chillers.', f: ef('ch03'), how: 'Cleaning takes about 6 h', late: 1 },
     halld: { t: hdOver > 0.04 || pkOver > 0.04 ? 'Hall D load above schedule' : 'Hall D load back on schedule', w: 'Since 13:05', imp: hdOver > 0.04 ? `${hdOver.toFixed(1)} MW over now${pkOver > hdOver + 0.04 ? `, ${pkOver.toFixed(1)} MW over ${at}` : ''}.` : pkOver > 0.04 ? `On schedule now, ${pkOver.toFixed(1)} MW over ${at}.` : 'Back within the customer schedule.', f: ef('halld'), how: s.ev.defer != null ? 'Batch delay in place' : 'Delaying a batch recovers 0.6 MW' },
     ch05: { t: ch5 ? 'CH-05 back in service' : 'CH-05 maintenance overrun', w: ch5 ? null : 'Until about 17:00', imp: ch5 ? '1.6 MW of backup is available again.' : '1.6 MW of backup cooling is unavailable.', f: ef('ch05'), how: 'Due about 17:00', late: 1 },
@@ -135,7 +135,7 @@ export const span = (o, u = 'minutes') => o.early != null && o.late != null && o
 /* While the capacity risk is open, the conditions that cause it sit under it */
 export const DRIVERS = ['halld', 'ch05', 'ch03'];
 export function grouped(L) {
-  const A = L.filter(i => !i.done), cap = A.find(i => i.id === 'capacity'), kids = cap ? DRIVERS.map(d => A.find(i => i.id === d)).filter(Boolean) : [];
+  const A = L.filter(i => !i.done), cap = A.find(i => i.id === 'capacity'), kids = cap?.live ? DRIVERS.map(d => A.find(i => i.id === d)).filter(Boolean) : [];
   return A.filter(i => !kids.includes(i)).map(i => ({ i, kids: i === cap ? kids : [] }));
 }
 export { rng, rec };

@@ -1,0 +1,17 @@
+import React from 'react';
+import { useApp } from './store.js';
+import { EQUIP, TYPES, clock, stamp, points } from './model.js';
+import { SYSTEMS, coverage, sysOf, wo, hallState } from './ops.js';
+import { Card, Head, EqL, RecL, Ai, Tag } from './ui.jsx';
+
+export function Data() {
+  const { s, go } = useApp(), all = coverage(EQUIP.map(e => e.id), s), inc = EQUIP.filter(e => e.conn !== 'Connected'), blind = hallState(s).reduce((a, h) => a + h.blind, 0), W = s.recs.filter(r => r.sr);
+  const n = { BMS: 0, DCIM: 0, CMMS: 0 }; EQUIP.forEach(e => points(e.id, s).forEach(p => { if (p.q === 'Good') { const k = sysOf(p); if (k in n) n[k]++; } }));
+  const uses = { BMS: 'Demand, chiller performance, pump and air handler trends', DCIM: 'Hall D load, rack temperatures, pump vibration', CMMS: 'Work order status, run hours, past repairs' };
+  return <><Head t="Data sources" sub="iChill reads your existing systems and adds analysis. It does not replace them or send commands." />
+    <div className="srcs">{Object.entries(SYSTEMS).map(([k, v]) => <Card key={k} t={k} sub={v.name} a={<Tag t="ok" i="ok">Connected</Tag>}><p>{v.role}.</p><dl><dt>Last updated</dt><dd>{clock(s.now - v.lag)}</dd><dt>{k === 'CMMS' ? 'Work orders linked' : 'Live readings'}</dt><dd>{k === 'CMMS' ? W.length : n[k]}</dd><dt>Access</dt><dd>{k === 'CMMS' ? 'Read, plus service requests' : 'Read only'}</dd><dt>Used for</dt><dd>{uses[k]}</dd></dl></Card>)}
+      <Card ai t="iChill" sub="Decision support"><p>Forecasts, insights, response planning, investigation records and outcome checks.</p><dl><dt>Runs</dt><dd>On site, inside your network</dd><dt>Forecast updated</dt><dd>{clock(s.now)}</dd><dt>Control of equipment</dt><dd>None</dd></dl></Card></div>
+    <div className="cols"><div className="col"><Card t="Where data is missing" sub={`${all.good} of ${all.total} equipment readings are live. ${blind} of 192 racks have no temperature sensor.`}><div className="scroll"><table className="stack"><thead><tr><th>Unit</th><th>Connection</th><th>Not live</th><th>What it limits</th></tr></thead><tbody>{inc.map(e => { const g = coverage([e.id], s).gaps; return <tr key={e.id}><td><EqL id={e.id} /></td><td>{e.conn}</td><td>{g.length ? g.map(x => `${x.name}${x.q === 'No data' ? '' : ' (' + x.q.toLowerCase() + ')'}`).join(', ') : 'Nothing while offline'}</td><td>{({ 'CT-04': 'Heat rejection in the cooling forecast is assumed', 'CHWP-03': 'Bearing wear cannot be spotted early', 'RDHX-C2': 'Heat removed in Hall C row 8 is unknown', 'CRAC-E2': 'Electrical room 2 temperature is hours old', 'CH-05': 'Return to service relies on the provider’s update' })[e.id]}</td></tr>; })}</tbody></table></div></Card></div>
+      <div className="col side"><Card t="CMMS work orders" sub={`Status synced ${clock(s.now - SYSTEMS.CMMS.lag)}`} a={<button type="button" className="lnk" onClick={() => go('service')}>Service</button>}><ul className="feed svc">{W.map(r => <li key={r.id}><span>{wo(r).id}, {wo(r).st.toLowerCase()}</span><small><RecL id={r.id} /> {r.title}</small></li>)}</ul></Card>
+        <Card t="How to read the labels"><dl className="lab"><dt>Measured</dt><dd>Read directly from a sensor or meter</dd><dt>Estimated</dt><dd>Calculated from other readings</dd><dt>Forecast</dt><dd>What the model expects, with a range</dd><dt>Suspected</dt><dd>Fits the evidence, not proven</dd><dt>Confirmed</dt><dd>Seen in person or checked after work</dd></dl></Card></div></div></>;
+}

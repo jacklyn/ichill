@@ -1,0 +1,45 @@
+import React, { useState, useRef } from 'react';
+import { useApp, riskOpen, status } from './store.js';
+import { EQUIP, EQ, HALLS, TYPES, points, point, fmt, eqView, demandAt, hallD, healed } from './model.js';
+import { insights } from './insights.js';
+import { deps, failure, hallState, updated, coverage } from './ops.js';
+import { Icon, Ai, Health, Btn, Card, EqL, RecL, Tag, useW, Prio } from './ui.jsx';
+
+const ids = t => EQUIP.filter(e => e.type === t).map(e => e.id), HC = { Healthy: 'ok', Watch: 'med', Degraded: 'high', 'In maintenance': 'low' };
+const COL = { hall: [0, 118], unit: [158, 184], chwp: [424, 118], chiller: [608, 132], cwp: [806, 118], tower: [990, 118] };
+const LOOPS = { ret: 382, hdr: 574, cond: 772, cwh: 956 };
+
+export function Topology() {
+  const { s, openEq, go } = useApp(), ref = useRef(), W = useW(ref), risk = riskOpen(s), [pick, setPick] = useState(null), d = demandAt(s, s.now), hs = hallState(s), D = pick ? deps(pick) : null;
+  const onPath = pick ? new Set([pick, ...D.up, ...D.down]) : null, riskSet = new Set(['Hall D', 'CDU-D1', 'CDU-D2', 'CDU-D3', 'CDU-D4', ...['CH-03', 'CH-05'].filter(x => !(x === 'CH-05' ? s.ev.ch5 != null : healed(s, x)))]);
+  const yc = (i, n) => 44 + (i + 0.5) * (520 / n), off = id => EQ[id] && !eqView(id, s).run.startsWith('Running');
+  const cls = id => 'lk' + (off(id) ? ' off' : '') + (pick ? onPath.has(id) ? D.up.includes(id) ? ' up' : D.down.includes(id) ? ' down' : ' on' : ' dim' : risk && riskSet.has(id) ? ' risk' : '');
+  const val = id => { const v = eqView(id, s), k = points(id, s)[0]; return !v.run.startsWith('Running') ? v.run === 'Standby' ? 'Standby' : 'Offline' : k.v == null ? 'No reading' : fmt(k) + ' ' + k.unit; };
+  const key = (e, id) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPick(pick === id ? null : id); } };
+  const nd = ({ id, x, y, w, h, sm }) => { const v = EQ[id] ? eqView(id, s) : null, c = v ? HC[v.health] : 'ok', part = v && v.conn !== 'Connected'; return <g key={'n' + id} role="button" tabIndex={0} aria-pressed={pick === id} aria-label={v ? `${id}, ${v.health}, ${val(id)}${part ? ', limited data' : ''}` : id} className={'tn ' + c + (pick === id ? ' sel' : '') + (pick && !onPath.has(id) ? ' dim' : '') + (!pick && risk && riskSet.has(id) ? ' rk' : '')} onClick={() => setPick(pick === id ? null : id)} onKeyDown={e => key(e, id)}><rect x={x} y={y - h / 2} width={w} height={h} rx="5" /><rect className="st" x={x} y={y - h / 2} width="5" height={h} rx="2" /><text x={x + 13} y={sm ? y + 5 : y - 3} className="b">{id}</text>{!sm && <text x={x + 13} y={y + 14}>{v ? val(id) : hs.find(q => q.name === id).load.toFixed(1) + ' MW'}</text>}{part && <circle cx={x + w - 10} cy={y - h / 2 + 10} r="4" className="gap" />}</g>; };
+  const ln = (id, x1, y1, x2, y2, k = '') => <path key={id + x1 + k} className={cls(id)} d={`M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`} />;
+  const bar = (x, l, t) => <g className={'loop' + (pick ? ' q' : '')}><rect x={x - 4} y="52" width="8" height="504" rx="4" /><text x={x} y="22" textAnchor="middle" className="b">{l}</text><text x={x} y="38" textAnchor="middle">{t}</text></g>;
+  const hy = i => yc(i, 4), node = id => { const c = eqView(id, s); return <button type="button" key={id} className={'node ' + HC[c.health] + (pick === id ? ' sel' : '') + (pick && !onPath.has(id) ? ' dim' : '')} aria-pressed={pick === id} onClick={() => setPick(pick === id ? null : id)}><b>{id}</b><span>{val(id)}</span></button>; };
+  const wide = W >= 900, sup = healed(s, 'CH-03') ? 44.2 : 44.6;
+  return <><Card t="How heat leaves the building" sub={pick ? 'Blue links bring heat to this unit. Green links carry it onward.' : risk ? 'Orange marks the units behind the current cooling risk. Select a unit to trace it.' : 'Select a unit to see what it depends on and what depends on it.'} a={pick && <Btn sm onClick={() => setPick(null)}>Clear selection</Btn>}>
+    <div ref={ref}>{wide ? <svg className="topo" viewBox="0 0 1112 624" role="group" aria-label="Cooling system topology">
+      {bar(LOOPS.ret, 'Return', '54 °F')}{bar(LOOPS.hdr, 'Pumped', Math.round(5250 * d / 7.7).toLocaleString() + ' gpm')}{bar(LOOPS.cond, 'Condenser', '90 °F')}{bar(LOOPS.cwh, 'To towers', Math.round(6600 * d / 7.7).toLocaleString() + ' gpm')}
+      {HALLS.map((h, i) => <g key={h.id}>{ln(h.name, 118, hy(i), 158, hy(i))}{h.units.map((u, k) => ln(u, 158 + 184 - (k % 2 ? 0 : 0), hy(i) + (Math.floor(k / 2) - (Math.ceil(h.units.length / 2) - 1) / 2) * 38, LOOPS.ret - 4, hy(i), k))}</g>)}
+      {['chwp', 'chiller', 'cwp', 'tower'].map((t, q) => { const L = ids(t), a = [LOOPS.ret, LOOPS.hdr, LOOPS.cond, LOOPS.cwh][q], b = [LOOPS.hdr, LOOPS.cond, LOOPS.cwh][q], [x, w] = COL[t]; return L.map((id, i) => <g key={id}>{ln(id, a + 4, yc(i, L.length), x, yc(i, L.length), 'a')}{b && ln(id, x + w, yc(i, L.length), b - 4, yc(i, L.length), 'b')}{nd({ id, x, y: yc(i, L.length), w, h: 50 })}</g>); })}
+      {HALLS.map((h, i) => <g key={h.id}>{nd({ id: h.name, x: 0, y: hy(i), w: 118, h: 56 })}{h.units.map((u, k) => nd({ id: u, sm: 1, x: 158 + (k % 2) * 94, y: hy(i) + (Math.floor(k / 2) - (Math.ceil(h.units.length / 2) - 1) / 2) * 38, w: 90, h: 32 }))}</g>)}
+      <path className="sup" d="M674 566V596H59V566" /><path className="sup" d="M53 574l6-9 6 9" /><text x="366" y="616" textAnchor="middle">Cold supply back to the halls, {sup} °F</text><text x="1049" y="596" textAnchor="middle">Outdoors 91 °F,</text><text x="1049" y="613" textAnchor="middle">75 °F wet bulb</text>
+    </svg> : <div className="map one">{[['Halls and room cooling', null], ['Chilled-water pumps', 'chwp', '54 °F return'], ['Chillers', 'chiller', `${sup} °F supply`], ['Condenser-water pumps', 'cwp', '90 °F leaving'], ['Cooling towers', 'tower', 'Heat to outdoors']].map(([l, t, v]) => <div className="stage" key={l}>{v && <p className="pip"><Icon n="down" s={16} />{v}</p>}<h3>{l}</h3>{t ? <div className="nodes one">{ids(t).map(node)}</div> : HALLS.map(h => <div className="hall" key={h.id}><button type="button" className="lnk" onClick={() => setPick(pick === h.name ? null : h.name)}>{h.name}</button><span>{hs.find(q => q.id === h.id).load.toFixed(1)} MW, {h.kind.toLowerCase()}</span><div className="nodes">{h.units.map(node)}</div></div>)}</div>)}</div>}</div>
+    <p className="mut tkey"><span><i className="sw ok" />Healthy</span><span><i className="sw med" />Watch</span><span><i className="sw high" />Degraded</span><span><i className="sw low" />In maintenance</span><span><i className="sw gapk" />Limited data</span><span>CRAC-E1 and E2 cool the electrical rooms on their own refrigerant circuit.</span></p></Card>
+    {pick && <Panel id={pick} D={D} hs={hs} />}</>;
+}
+function Panel({ id, D, hs }) {
+  const { s, openEq, go } = useApp(), hall = hs.find(h => h.name === id), names = L => L.length > 7 ? [...new Set(L.map(x => EQ[x] ? TYPES[EQ[x].type] + 's' : 'Halls'))].join(', ') : L.map((x, i) => <React.Fragment key={x}>{i > 0 && ', '}<EqL id={x} /></React.Fragment>), risk = riskOpen(s);
+  if (hall) return <Card t={hall.name} a={<Btn sm onClick={() => go('thermal-halls')}>Rack temperatures</Btn>}><div className="three"><div><h3>Condition</h3><p>{hall.load.toFixed(1)} MW of heat. Warmest reading {hall.max.toFixed(1)} °F, limit {hall.lim} °F. {hall.blind} racks have no sensor.</p></div><div><h3>Cooled by</h3><p>{names(HALLS.find(h => h.name === id).units)}</p></div><div><h3>Then</h3><p>Chilled-water loop, chillers, condenser loop and towers.</p></div></div>{risk && id === 'Hall D' && <Contrib />}</Card>;
+  const v = eqView(id, s), p = points(id, s)[0], f = failure(id, s), ins = insights(s).filter(i => !i.done && i.eq.includes(id)), c = coverage([id], s);
+  return <Card t={`${id}, ${TYPES[EQ[id].type].toLowerCase()}`} a={<Btn sm onClick={() => openEq(id)}>Open details</Btn>}><div className="three">
+    <div><h3>Condition now</h3><p><Health h={v.health} /> {v.run}</p><p>{p.name}: <strong>{fmt(p)}</strong> {p.v != null && p.unit}</p><small>{p.v != null ? `${p.src}, updated ${updated(s, p)}` : p.why}. {c.good} of {c.total} readings live.</small></div>
+    <div><h3>Receives heat from</h3><p>{D.up.length ? names(D.up) : EQ[id].type === 'ups' || EQ[id].type === 'crac' ? 'Its own room' : 'Data halls'}</p><h3>Passes heat to</h3><p>{D.down.length ? names(D.down) : 'Outdoors'}</p></div>
+    <div><h3><Ai label="Modeled by iChill" />If it failed</h3><p>{f.t}</p>{f.hit.length > 0 && <small>Affects: {names(f.hit)}</small>}</div></div>
+    {(ins.length > 0 || v.open.length > 0) && <ul className="rows">{ins.map(i => <li key={i.id} className="vs"><button type="button" className="lnk" onClick={() => go('insights-' + i.id)}>{i.b.t}</button><Prio s={i.sev} /></li>)}{v.open.map(r => <li key={r.id}><RecL id={r.id} /> {r.title}</li>)}</ul>}</Card>;
+}
+const Contrib = () => { const { go } = useApp(); return <button type="button" className="note high" onClick={() => go('insights-capacity')}><Icon n="warn" />Rising load here is part of the current cooling risk</button>; };
