@@ -13,7 +13,16 @@ npm install
 npm run build
 ```
 
-This rebuilds `app.js` from `src/`.
+This rebuilds `app.js` from `src/`, plus `preview.html`, a single self-contained file used to update the Claude artifact (not stored in git).
+
+To test the main workflows and every screen in a browser:
+
+```
+npx playwright install chromium
+npm test
+```
+
+Screenshots go to `test-output/`.
 
 - `src/model.js`: equipment, telemetry, cooling and PUE calculations
 - `src/store.js`: starting data and workflow actions
@@ -23,3 +32,7 @@ This rebuilds `app.js` from `src/`.
 - `src/ui.jsx`, `src/style.css`: shared components and styling
 
 State is kept in the browser session only. There is no backend and no external API.
+
+## Working on it
+
+`main` is the version testers see. Make changes on a branch such as `round-2`, run the build and tests, review the preview, then merge into `main`.

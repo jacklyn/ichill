@@ -1,1 +1,16 @@
-{"name":"ichill-prototype","private":true,"scripts":{"build":"esbuild src/app.jsx --bundle --minify --jsx=automatic --target=es2022 --define:process.env.NODE_ENV='\"production\"' --outfile=app.js"},"dependencies":{"react":"^19.0.0","react-dom":"^19.0.0"},"devDependencies":{"esbuild":"^0.25.0"}}
+{
+  "name": "ichill-prototype",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node scripts/test-flows.cjs && node scripts/check-screens.cjs"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.63.0"
+  }
+}
